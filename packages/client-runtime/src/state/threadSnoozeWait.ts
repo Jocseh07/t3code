@@ -20,8 +20,8 @@ export const snoozeWaitTarget = (
 });
 
 /** The wait that holds a thread now, or null when it is awake or waits for a time only. */
-function activeSnoozeWait(
-  thread: EnvironmentThreadShell,
+export function activeSnoozeWait(
+  thread: Pick<EnvironmentThreadShell, "snoozeWait"> & Parameters<typeof effectiveSnoozed>[0],
   options: { readonly now: string },
 ): OrchestrationV2SnoozeWait | null {
   const wait = thread.snoozeWait;
@@ -30,14 +30,20 @@ function activeSnoozeWait(
     : null;
 }
 
-/** Threads that can hold a snooze of `snoozing`: open ones on its environment that are not done yet. */
+/**
+ * Threads that can hold a snooze of `snoozing`: open ones on its environment that are not done yet.
+ * `held` adds the threads a wait being changed already names, which the list may hide.
+ */
 export function snoozeWaitCandidates(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly environmentId: EnvironmentId;
   readonly snoozing: ReadonlySet<ThreadId>;
   readonly condition: OrchestrationV2SnoozeWaitCondition;
+  readonly held?: ReadonlyArray<EnvironmentThreadShell>;
 }): ReadonlyArray<EnvironmentThreadShell> {
-  return input.threads.filter(
+  const listed = new Set(input.threads);
+  const hidden = (input.held ?? []).filter((thread) => !listed.has(thread));
+  return [...input.threads, ...hidden].filter(
     (thread) =>
       thread.environmentId === input.environmentId &&
       !input.snoozing.has(thread.id) &&
@@ -140,4 +146,22 @@ export function snoozeWaitRowLabels(
     labels.set(key, snoozeWaitLabel(wait, titles.get(holder), resolve));
   }
   return labels;
+}
+
+/** The wait a picker for `snoozing` starts from: the one it changes, or null for a new snooze. */
+export function changedSnoozeWait(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  snoozing: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly threadId: ThreadId }>,
+  options: { readonly now: string },
+): {
+  readonly target: OrchestrationV2SnoozeWaitTarget;
+  readonly snoozedUntil: string;
+} | null {
+  const ref = snoozing.length === 1 ? snoozing[0]! : null;
+  const thread = threads.find(
+    ({ environmentId, id }) => environmentId === ref?.environmentId && id === ref.threadId,
+  );
+  const wait = thread === undefined ? null : activeSnoozeWait(thread, options);
+  if (thread?.snoozedUntil == null || wait === null) return null;
+  return { target: snoozeWaitTarget(wait), snoozedUntil: thread.snoozedUntil };
 }

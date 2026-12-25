@@ -1,3 +1,4 @@
+import { activeSnoozeWait } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -2941,7 +2942,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return { status: "skipped" } as const;
     }
     snoozingThreadKeysRef.current.add(threadKey);
-    const navigateAfterSnooze = planForwardNavigation(threadKey, opts.coSnoozingKeys);
+    const parked = readThreadShell(threadRef);
+    // Changing a wait keeps the open thread open.
+    const navigateAfterSnooze =
+      parked && activeSnoozeWait(parked, { now: new Date().toISOString() }) !== null
+        ? null
+        : planForwardNavigation(threadKey, opts.coSnoozingKeys);
     if (navigateAfterSnooze) departRouteThread(threadKey);
     const result = await snoozeThread(threadRef, preset.snoozedUntil, preset.waitFor);
     snoozingThreadKeysRef.current.delete(threadKey);
@@ -3479,6 +3485,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
                 snoozePresets,
                 canSnoozeUntilThread: canSnoozeUntilThread([thread]),
+                waitsForThread:
+                  activeSnoozeWait(thread, { now: new Date().toISOString() }) !== null,
                 confirmsDelete: confirmThreadDelete,
               },
               messages,

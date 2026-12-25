@@ -58,7 +58,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
-import { INDEFINITE_SNOOZE_UNTIL, type SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
 import { sameProjects } from "@t3tools/client-runtime/state/project-grouping";
@@ -423,7 +423,14 @@ function threadRowContextsEqual(left: ThreadRowContext, right: ThreadRowContext)
   );
 }
 
-const TRIAGE_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_ACTION_IDS = new Set([
+  "select",
+  "settle",
+  "snooze",
+  "snooze:thread",
+  "unsettle",
+  "unsnooze",
+]);
 
 const defaultSnoozePresets: ReadonlyArray<SnoozePresetSetting> = [];
 const snoozePresetsBySettings = new WeakMap<
@@ -1454,10 +1461,10 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
       case "snooze:thread":
-        return Actions.chooseSnoozeUntilThread([thread]).then((waitFor) =>
-          waitFor === undefined
+        return Actions.chooseSnoozeUntilThread([thread], navigation).then((choice) =>
+          choice === undefined
             ? false
-            : Actions.snoozeThread(thread, INDEFINITE_SNOOZE_UNTIL, waitFor),
+            : Actions.snoozeThread(thread, choice.snoozedUntil, choice.waitFor),
         );
     }
     if (id.startsWith("group:join:")) {
@@ -2252,7 +2259,13 @@ function threadRowMenu(input: {
   if (input.snoozed) {
     return layout({
       ...shared,
-      direct: [{ id: "unsnooze", title: m(msg("Wake thread")), image: "clock" }, ...quickTail],
+      direct: [
+        { id: "unsnooze", title: m(msg("Wake thread")), image: "clock" },
+        ...(Actions.canChangeSnoozeWait(thread)
+          ? [{ id: "snooze:thread", title: m(msg("Change wait…")), image: "link" }]
+          : []),
+        ...quickTail,
+      ],
       organize: organizeBase,
       trailing: trailingWithArchive,
     });

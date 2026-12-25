@@ -8,7 +8,7 @@ import {
   type ThreadListGroupHeading,
 } from "@t3tools/client-runtime/state/thread-list";
 import { threadGroupPinnable } from "@t3tools/client-runtime/state/thread-groups";
-import { INDEFINITE_SNOOZE_UNTIL, type SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { flattenThemeColor, themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg, plural, part } from "gt-i18n";
 import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
@@ -280,13 +280,11 @@ export function ThreadGroupHeader(props: {
     }
     if (!props.canSnooze) return;
     if (id === GROUP_MENU_ACTION_IDS.snoozeThread) {
-      void chooseSnoozeUntilThread(threadsUnderHeading(heading.threadKeys)).then((waitFor) => {
-        if (waitFor !== undefined)
-          void runThreadGroupHeadingAction(heading, {
-            snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
-            waitFor,
-          });
-      });
+      void chooseSnoozeUntilThread(threadsUnderHeading(heading.threadKeys), navigation).then(
+        (choice) => {
+          if (choice !== undefined) void runThreadGroupHeadingAction(heading, choice);
+        },
+      );
       return;
     }
     if (id === GROUP_MENU_ACTION_IDS.snoozeCustom) {

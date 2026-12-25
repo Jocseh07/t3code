@@ -1,3 +1,4 @@
+import { activeSnoozeWait } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -170,6 +171,7 @@ export function useThreadActionMenu(input: {
         supports,
         snoozePresets,
         canSnoozeUntilThread: readEnvironmentSupportsSnoozeWait(threadRef.environmentId),
+        waitsForThread: activeSnoozeWait(thread, { now: now.toISOString() }) !== null,
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:

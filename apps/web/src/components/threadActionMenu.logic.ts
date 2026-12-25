@@ -136,6 +136,8 @@ export interface ThreadActionMenuState {
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   readonly canSnoozeUntilThread?: boolean;
+  /** It is snoozed until other threads are done, so that wait can be changed. */
+  readonly waitsForThread?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
@@ -408,6 +410,9 @@ export function buildSidebarThreadMenuItems(
                   resolve,
                 ),
               },
+          ...(state.isSnoozed && state.waitsForThread
+            ? [{ id: "snooze:thread" as const, label: resolve(msg("Change wait…")) }]
+            : []),
         ]
       : []),
     ...(state.supports.settlement
@@ -613,6 +618,15 @@ export function buildThreadActionMenuItems(
                   resolve,
                 ),
               },
+          ...(state.isSnoozed && state.waitsForThread
+            ? [
+                {
+                  id: "snooze:thread" as const,
+                  label: resolve(msg("Change wait…")),
+                  icon: "link",
+                },
+              ]
+            : []),
         ]
       : []),
     ...(state.grouped !== undefined

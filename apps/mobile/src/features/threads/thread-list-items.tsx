@@ -21,6 +21,7 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import {
+  canChangeSnoozeWait,
   canSnoozeUntilThread,
   chooseSnoozeUntilThread,
   threadsUnderHeading,
@@ -496,7 +497,14 @@ type ThreadListShelfHeaderProps = {
   readonly pane?: "screen" | "sidebar";
 };
 
-const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_MENU_ACTION_IDS = new Set([
+  "select",
+  "settle",
+  "snooze",
+  "snooze:thread",
+  "unsettle",
+  "unsnooze",
+]);
 
 const SHELF_COPY = {
   working: {
@@ -910,8 +918,10 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
       return;
     }
     if (event === "snooze:thread") {
-      chooseSnoozeUntilThread(threadsUnderHeading(heading.threadKeys), m, (snoozedUntil, waitFor) =>
-        run({ snoozedUntil, waitFor }),
+      chooseSnoozeUntilThread(
+        threadsUnderHeading(heading.threadKeys),
+        navigation,
+        (snoozedUntil, waitFor) => run({ snoozedUntil, waitFor }),
       );
       return;
     }
@@ -2056,7 +2066,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
+          direct: [
+            localized(SNOOZED_MENU_ACTIONS[0]!),
+            ...(canChangeSnoozeWait(thread)
+              ? [{ id: "snooze:thread", title: gt`Change wait…`, image: "link" }]
+              : []),
+            ...quickTail,
+          ],
           organize: organizeBase,
           trailing: trailingWithArchive,
           destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
@@ -2125,7 +2141,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     canTurnIntoProject,
     groupMenuItems,
     onStartMultiSelect,
-    thread.runtime,
+    thread,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -2136,7 +2152,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     gt,
     m,
     swipeActions.secondary,
-    thread.branch,
   ]);
   const handleMenuAction = useCallback(
     (
@@ -2221,7 +2236,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         return;
       }
       if (nativeEvent.event === "snooze:thread") {
-        chooseSnoozeUntilThread([thread], m, handleSnooze);
+        chooseSnoozeUntilThread([thread], navigation, handleSnooze);
         return;
       }
       const snoozeSelection = resolveThreadListSnoozeMenuSelection({

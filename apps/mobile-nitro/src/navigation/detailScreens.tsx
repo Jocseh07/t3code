@@ -1,3 +1,4 @@
+import { SnoozeWaitSheet } from "../features/home/SnoozeWaitSheet.tsx";
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
@@ -332,6 +333,11 @@ export function detailScreens(m: MessageResolver) {
         name="NativeChildWork"
         component={NativeChildWorkSheet}
         options={{ title: m(msg("Subagent work")) }}
+      />
+      <DetailStack.Screen
+        name="SnoozeWait"
+        component={SnoozeWaitSheet}
+        options={{ title: m(msg("Snooze until thread")) }}
       />
       <DetailStack.Screen
         name="ThreadGroupEdit"

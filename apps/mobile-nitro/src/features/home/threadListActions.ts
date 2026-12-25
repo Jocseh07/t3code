@@ -1,3 +1,4 @@
+import type { DetailRoutes } from "../../routes.ts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -10,14 +11,11 @@ import {
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { snoozeWaitCandidates } from "@t3tools/client-runtime/state/thread-snooze-wait";
+import { activeSnoozeWait } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import {
-  MAX_SNOOZE_WAIT_MESSAGE_CHARS,
-  type OrchestrationV2SnoozeWaitTarget,
-} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural } from "gt-i18n";
@@ -458,52 +456,42 @@ export function canSnoozeUntilThread(threads: ReadonlyArray<Thread>): boolean {
   );
 }
 
-/** Asks for the condition, the thread and an optional message. Undefined when cancelled. */
-export async function chooseSnoozeUntilThread(
+export const canChangeSnoozeWait = (thread: Thread): boolean =>
+  canSnoozeUntilThread([thread]) &&
+  activeSnoozeWait(thread, { now: new Date().toISOString() }) !== null;
+
+type SnoozeWaitChoice = {
+  readonly snoozedUntil: string;
+  readonly waitFor: OrchestrationV2SnoozeWaitTarget;
+};
+type SnoozeWaitRoute = DetailRoutes["SnoozeWait"];
+
+// Route params have to be plain data, so the sheet answers its opener through here.
+let snoozeWaitRequest: {
+  readonly route: SnoozeWaitRoute;
+  readonly resolve: (choice: SnoozeWaitChoice | undefined) => void;
+} | null = null;
+
+export function finishSnoozeWait(route: SnoozeWaitRoute, choice: SnoozeWaitChoice | undefined) {
+  const request = snoozeWaitRequest;
+  if (request?.route !== route) return;
+  snoozeWaitRequest = null;
+  request.resolve(choice);
+}
+
+/** Opens the picker for a new wait, or for the one a single thread already has. */
+export function chooseSnoozeUntilThread(
   threads: ReadonlyArray<Thread>,
-): Promise<OrchestrationV2SnoozeWaitTarget | undefined> {
+  navigation: { readonly push: (name: "SnoozeWait", params: SnoozeWaitRoute) => void },
+): Promise<SnoozeWaitChoice | undefined> {
   const environmentId = threads[0]?.environmentId;
-  if (environmentId === undefined) return undefined;
-  const title = m(msg("Snooze until thread"));
-  const condition = (["finishes", "settles"] as const)[
-    await chooseOption(title, [
-      { title: m(msg("Finishes working")), selected: false },
-      { title: m(msg("Is settled")), selected: false },
-    ])
-  ];
-  if (condition === undefined) return undefined;
-  const candidates = snoozeWaitCandidates({
-    threads: appAtomRegistry.get(environmentThreadShells.visibleThreadShellsAtom),
-    environmentId,
-    snoozing: new Set(threads.map((thread) => thread.id)),
-    condition,
+  if (environmentId === undefined) return Promise.resolve(undefined);
+  snoozeWaitRequest?.resolve(undefined);
+  const route = { environmentId, threadIds: threads.map((thread) => thread.id) };
+  return new Promise((resolve) => {
+    snoozeWaitRequest = { route, resolve };
+    navigation.push("SnoozeWait", route);
   });
-  if (candidates.length === 0) {
-    alert(
-      title,
-      condition === "finishes"
-        ? m(msg("No other threads are working."))
-        : m(msg("No other threads are open.")),
-    );
-    return undefined;
-  }
-  const picked =
-    candidates[
-      await chooseOption(
-        title,
-        candidates.map((thread) => ({ title: thread.title, selected: false })),
-      )
-    ];
-  if (picked === undefined) return undefined;
-  const entered = await prompt({
-    title: m(msg("Message to send on wake (optional)")),
-    placeholder: m(msg("The agent starts with this message")),
-    initialValue: "",
-    confirmText: m(msg({ context: "verb, confirm button" })`Snooze`),
-  });
-  if (entered === undefined) return undefined;
-  const message = entered.trim().slice(0, MAX_SNOOZE_WAIT_MESSAGE_CHARS);
-  return { condition, threadIds: [picked.id], ...(message ? { message } : {}) };
 }
 
 const snoozesInFlight = new Set<string>();

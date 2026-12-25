@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -329,6 +330,7 @@ function ThreadListSelectionBar(props: {
   const m = useMessages();
   const gt = useGT();
   const { colorScheme } = useControlTheme();
+  const navigation = useNavigation();
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
   const { plan, selectedCount, busy } = props;
   const borderRadius = Platform.OS === "ios" ? 24 : MOBILE_SHAPE.toast;
@@ -354,7 +356,7 @@ function ThreadListSelectionBar(props: {
       return;
     }
     if (event === "snooze:thread") {
-      chooseSnoozeUntilThread(plan.snooze, m, props.onSnooze);
+      chooseSnoozeUntilThread(plan.snooze, navigation, props.onSnooze);
       return;
     }
     const selection = resolveThreadListSnoozeMenuSelection({

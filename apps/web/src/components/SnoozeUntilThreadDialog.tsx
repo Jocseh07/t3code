@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { snoozeWaitCandidates } from "@t3tools/client-runtime/state/thread-snooze-wait";
+import {
+  changedSnoozeWait,
+  snoozeWaitCandidates,
+} from "@t3tools/client-runtime/state/thread-snooze-wait";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -35,15 +38,24 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
   const threads = useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
   const environmentId = props.snoozing[0]!.environmentId;
   const snoozing = new Set(props.snoozing.map((ref) => ref.threadId));
+  const allThreads = useAtomValue(environmentThreadShells.threadShellsAtom);
+  const [changed] = useState(() =>
+    changedSnoozeWait(allThreads, props.snoozing, { now: new Date().toISOString() }),
+  );
+  const heldIds = new Set(changed?.target.threadIds);
+  const held = allThreads.filter(
+    (thread) => thread.environmentId === environmentId && heldIds.has(thread.id),
+  );
   const candidatesFor = (condition: OrchestrationV2SnoozeWaitCondition) =>
-    snoozeWaitCandidates({ threads, environmentId, snoozing, condition });
-  const [condition, setCondition] = useState<OrchestrationV2SnoozeWaitCondition>(() =>
-    candidatesFor("finishes").length > 0 ? "finishes" : "settles",
+    snoozeWaitCandidates({ threads, environmentId, snoozing, condition, held });
+  const [condition, setCondition] = useState<OrchestrationV2SnoozeWaitCondition>(
+    () =>
+      changed?.target.condition ?? (candidatesFor("finishes").length > 0 ? "finishes" : "settles"),
   );
   const [search, setSearch] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(changed?.target.message ?? "");
   const messageId = useId();
-  const [picked, setPicked] = useState<ReadonlySet<ThreadId>>(new Set());
+  const [picked, setPicked] = useState<ReadonlySet<ThreadId>>(heldIds);
   const candidates = candidatesFor(condition);
   // A picked thread that finished while the dialog was open no longer holds the snooze.
   const threadIds = candidates.filter((thread) => picked.has(thread.id)).map(({ id }) => id);
@@ -64,7 +76,7 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
             event.preventDefault();
             if (threadIds.length === 0) return;
             finishCustomSnooze({
-              snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+              snoozedUntil: changed?.snoozedUntil ?? INDEFINITE_SNOOZE_UNTIL,
               waitFor: {
                 condition,
                 threadIds,
@@ -75,7 +87,7 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
         >
           <DialogHeader>
             <DialogTitle>
-              <T>Snooze until thread</T>
+              {changed === null ? <T>Snooze until thread</T> : <T>Change wait</T>}
             </DialogTitle>
             <DialogDescription>
               <T>Wakes when every thread you choose is done.</T>
@@ -162,7 +174,7 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
               <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={threadIds.length === 0}>
-              <T context="verb">Snooze</T>
+              {changed === null ? <T context="verb">Snooze</T> : <T>Save</T>}
             </Button>
           </DialogFooter>
         </form>

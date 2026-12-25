@@ -1,4 +1,5 @@
-import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import type { DetailRoutes } from "../../routes.ts";
+import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -22,6 +23,7 @@ export function useThreadTitleMenu(
   thread: EnvironmentThreadShell | null,
 ) {
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -47,12 +49,22 @@ export function useThreadTitleMenu(
           : m(msg({ context: "verb, thread action" })`Settle`),
   };
   const snooze = { id: "snooze", title: m(msg("Snooze until")) };
-  const items = menu.snooze ? [pin, snooze, primary] : [pin, primary];
+  const changeWait = { id: "change-wait", title: m(msg("Change wait…")) };
+  const items = menu.snooze
+    ? [pin, snooze, primary]
+    : menu.primary === "unsnoozeThread" && Actions.canChangeSnoozeWait(thread)
+      ? [pin, primary, changeWait]
+      : [pin, primary];
   return {
     items: items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
     onSelect: async (id: string) => {
       if (id === pin.id) return void Actions[pin.id](thread);
       if (id === primary.id) return void Actions[primary.id](thread);
+      if (id === changeWait.id) {
+        const choice = await Actions.chooseSnoozeUntilThread([thread], navigation);
+        if (choice) await Actions.snoozeThread(thread, choice.snoozedUntil, choice.waitFor);
+        return;
+      }
       if (id !== snooze.id || !menu.snooze) return;
       const choices = threadTitleSnoozes(new Date(), config.settings.snoozePresets, m);
       const index = await chooseOption(snooze.title, [
@@ -66,11 +78,13 @@ export function useThreadTitleMenu(
           : []),
       ]);
       const preset = choices[index];
-      const waitFor =
-        index === choices.length + 1 ? await Actions.chooseSnoozeUntilThread([thread]) : undefined;
+      const wait =
+        index === choices.length + 1
+          ? await Actions.chooseSnoozeUntilThread([thread], navigation)
+          : undefined;
       const until =
-        waitFor !== undefined
-          ? INDEFINITE_SNOOZE_UNTIL
+        wait !== undefined
+          ? wait.snoozedUntil
           : index === choices.length
             ? await Actions.chooseCustomSnooze()
             : preset?.pick();
@@ -91,7 +105,7 @@ export function useThreadTitleMenu(
         alert(m(msg("Could not snooze thread")), m(msg("This action is unavailable.")));
         return;
       }
-      await Actions.snoozeThread(current, until, waitFor);
+      await Actions.snoozeThread(current, until, wait?.waitFor);
     },
   };
 }
