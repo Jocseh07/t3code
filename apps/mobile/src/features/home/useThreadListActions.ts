@@ -386,7 +386,11 @@ export function useThreadListActions(): {
             const result = await ThreadUndo.restoreSnooze(plan, step, () =>
               snoozeMutation({
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
+                input: {
+                  threadId: thread.id,
+                  snoozedUntil: step.snoozedUntil,
+                  waitFor: step.waitFor,
+                },
               }),
             );
             if (result === "wake") return unsnoozeThread(thread);

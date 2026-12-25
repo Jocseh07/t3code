@@ -245,7 +245,11 @@ async function runUndoPlan(
               threadEnvironment.snooze,
               {
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
+                input: {
+                  threadId: thread.id,
+                  snoozedUntil: step.snoozedUntil,
+                  waitFor: step.waitFor,
+                },
               },
               { reportFailure: false },
             ),

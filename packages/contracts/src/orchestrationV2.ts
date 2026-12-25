@@ -521,6 +521,35 @@ export const OrchestrationV2ProviderCapabilities = Schema.Struct({
 });
 export type OrchestrationV2ProviderCapabilities = typeof OrchestrationV2ProviderCapabilities.Type;
 
+export const MAX_SNOOZE_WAIT_THREADS = 20;
+
+/** `finishes`: every thread has stopped working. `settles`: every thread is settled or archived. */
+export const OrchestrationV2SnoozeWaitCondition = Schema.Literals(["finishes", "settles"]);
+export type OrchestrationV2SnoozeWaitCondition = typeof OrchestrationV2SnoozeWaitCondition.Type;
+
+export const OrchestrationV2SnoozeWaitTarget = Schema.Struct({
+  condition: OrchestrationV2SnoozeWaitCondition,
+  threadIds: Schema.Array(ThreadId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_SNOOZE_WAIT_THREADS),
+  ),
+});
+export type OrchestrationV2SnoozeWaitTarget = typeof OrchestrationV2SnoozeWaitTarget.Type;
+
+export const OrchestrationV2SnoozeWaitEnd = Schema.Struct({
+  outcome: Schema.Literals(["ready", "failed", "stopped", "deleted"]),
+  /** The thread that ended the wait early. Absent for `ready`. */
+  threadId: Schema.optional(ThreadId),
+});
+export type OrchestrationV2SnoozeWaitEnd = typeof OrchestrationV2SnoozeWaitEnd.Type;
+
+/** Threads on the same environment that hold a snooze. It applies only while the thread is snoozed. */
+export const OrchestrationV2SnoozeWait = Schema.Struct({
+  ...OrchestrationV2SnoozeWaitTarget.fields,
+  ended: Schema.optional(OrchestrationV2SnoozeWaitEnd),
+});
+export type OrchestrationV2SnoozeWait = typeof OrchestrationV2SnoozeWait.Type;
+
 export const OrchestrationV2LimitRecovery = Schema.Struct({
   requestId: Schema.optional(CommandId),
   runId: RunId,
@@ -661,6 +690,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  snoozeWait: Schema.optional(Schema.NullOr(OrchestrationV2SnoozeWait)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2883,6 +2913,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  snoozeWait: Schema.optional(Schema.NullOr(OrchestrationV2SnoozeWait)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2975,6 +3006,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   unsettledAt: OrchestrationV2ThreadShell.fields.unsettledAt,
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
+  snoozeWait: OrchestrationV2ThreadShell.fields.snoozeWait,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
@@ -3768,6 +3800,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     snoozedUntil: IsoDateTime,
+    /** Also wakes the thread, whichever comes first with `snoozedUntil`. */
+    waitFor: Schema.optional(OrchestrationV2SnoozeWaitTarget),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.unsnooze"),
@@ -4222,6 +4256,14 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.snooze-wait.end"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    /** The snooze this ends. A newer snooze is left alone. */
+    snoozedAt: IsoDateTime,
+    end: OrchestrationV2SnoozeWaitEnd,
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

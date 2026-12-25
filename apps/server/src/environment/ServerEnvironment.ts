@@ -266,6 +266,7 @@ export const make = Effect.gen(function* () {
       projectSettingsOverrides: true,
       projectProviderInstanceOverrides: true,
       threadSnooze: true,
+      threadSnoozeWait: true,
       threadForceStop: true,
       hostPressure: true,
       environmentThemes: true,

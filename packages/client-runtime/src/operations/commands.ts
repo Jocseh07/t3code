@@ -24,6 +24,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2SnoozeWaitTarget,
   type ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
@@ -135,6 +136,7 @@ export interface ReorderActiveThreadInput extends ThreadCommandInput {
 
 export interface SnoozeThreadInput extends ThreadCommandInput {
   readonly snoozedUntil: string;
+  readonly waitFor?: OrchestrationV2SnoozeWaitTarget | undefined;
 }
 
 export interface UnsnoozeThreadInput extends ThreadCommandInput {
@@ -763,6 +765,7 @@ export const snoozeThread = Effect.fn("EnvironmentCommands.snoozeThread")(functi
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     snoozedUntil: input.snoozedUntil,
+    ...(input.waitFor === undefined ? {} : { waitFor: input.waitFor }),
   });
 });
 

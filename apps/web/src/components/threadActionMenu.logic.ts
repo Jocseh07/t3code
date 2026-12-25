@@ -135,6 +135,7 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  readonly canSnoozeUntilThread?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
@@ -277,6 +278,7 @@ function withShortcutDetails(
 
 function snoozeChildren(
   presets: ReadonlyArray<SnoozePreset>,
+  untilThread: boolean,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   return [
@@ -290,6 +292,9 @@ function snoozeChildren(
       label: resolve(msg("Custom…")),
       separatorBefore: presets.length > 0,
     },
+    ...(untilThread
+      ? [{ id: "snooze:thread" as const, label: resolve(msg("Until thread…")) }]
+      : []),
   ];
 }
 
@@ -397,7 +402,11 @@ export function buildSidebarThreadMenuItems(
                 id: "snooze" as const,
                 label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
                 disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
+                children: snoozeChildren(
+                  state.snoozePresets,
+                  state.canSnoozeUntilThread === true,
+                  resolve,
+                ),
               },
         ]
       : []),
@@ -598,7 +607,11 @@ export function buildThreadActionMenuItems(
                 label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
                 icon: "clock",
                 disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
+                children: snoozeChildren(
+                  state.snoozePresets,
+                  state.canSnoozeUntilThread === true,
+                  resolve,
+                ),
               },
         ]
       : []),

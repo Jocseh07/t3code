@@ -13,7 +13,7 @@ import {
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
-import { requestCustomSnooze } from "./customSnoozeDialogStore";
+import { requestCustomSnooze, type SnoozeChoice } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -243,7 +243,7 @@ import {
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
-import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
+import { canSnoozeUntilThread, pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
@@ -2933,7 +2933,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const performSnooze = async (
     threadRef: ScopedThreadRef,
-    preset: Pick<SnoozePreset, "snoozedUntil">,
+    preset: SnoozeChoice,
     opts: { coSnoozingKeys?: ReadonlySet<string> } = {},
   ) => {
     const threadKey = scopedThreadKey(threadRef);
@@ -2943,7 +2943,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozingThreadKeysRef.current.add(threadKey);
     const navigateAfterSnooze = planForwardNavigation(threadKey, opts.coSnoozingKeys);
     if (navigateAfterSnooze) departRouteThread(threadKey);
-    const result = await snoozeThread(threadRef, preset.snoozedUntil);
+    const result = await snoozeThread(threadRef, preset.snoozedUntil, preset.waitFor);
     snoozingThreadKeysRef.current.delete(threadKey);
     if (result._tag === "Failure") {
       stayOnRouteThread(threadKey);
@@ -2969,7 +2969,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const attemptSnooze = useStableCallback(
     (
       threadRef: ScopedThreadRef,
-      preset: Pick<SnoozePreset, "snoozedUntil">,
+      preset: SnoozeChoice,
       opts: { coSnoozingKeys?: ReadonlySet<string> } = {},
     ) => {
       void (async () => {
@@ -2992,7 +2992,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const snoozeThreads = async (
     selectedThreads: readonly EnvironmentThreadShell[],
-    preset: Pick<SnoozePreset, "snoozedUntil">,
+    preset: SnoozeChoice,
   ) => {
     if (!checkThreadOperations(selectedThreads, true, messages)) return;
     const coSnoozingKeys = new Set(selectedThreads.map(threadShellKey));
@@ -3119,6 +3119,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           separatorBefore: snoozePresets.length > 0,
                           disabled: !canOperateThreads(selectedThreads, true),
                         },
+                        ...(canSnoozeUntilThread(selectedThreads)
+                          ? [
+                              {
+                                id: "snooze:thread",
+                                label: gt`Until thread…`,
+                                disabled: !canOperateThreads(selectedThreads, true),
+                              },
+                            ]
+                          : []),
                       ],
                     },
                   ]
@@ -3206,9 +3215,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value?.startsWith("snooze:")) {
-        const preset =
-          clicked.value === "snooze:custom"
-            ? await requestCustomSnooze()
+        const preset: SnoozeChoice | null | undefined =
+          clicked.value === "snooze:custom" || clicked.value === "snooze:thread"
+            ? await requestCustomSnooze(
+                clicked.value === "snooze:thread"
+                  ? selectedThreads.map(({ environmentId, id }) =>
+                      scopeThreadRef(environmentId, id),
+                    )
+                  : undefined,
+              )
             : pickSnoozePreset(
                 snoozePresets,
                 clicked.value.slice("snooze:".length),
@@ -3463,6 +3478,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
+                canSnoozeUntilThread: canSnoozeUntilThread([thread]),
                 confirmsDelete: confirmThreadDelete,
               },
               messages,
@@ -3479,9 +3495,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         )
           return;
         if (clicked.value?.startsWith("snooze:")) {
-          const preset =
-            clicked.value === "snooze:custom"
-              ? await requestCustomSnooze()
+          const preset: SnoozeChoice | null | undefined =
+            clicked.value === "snooze:custom" || clicked.value === "snooze:thread"
+              ? await requestCustomSnooze(
+                  clicked.value === "snooze:thread" ? [threadRef] : undefined,
+                )
               : pickSnoozePreset(
                   snoozePresets,
                   clicked.value.slice("snooze:".length),

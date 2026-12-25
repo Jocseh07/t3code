@@ -46,6 +46,7 @@ import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type SetStateAction, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { SnoozeWaitBadge, SnoozeWaitEndLabel } from "../SnoozeWait";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -718,12 +719,22 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         messages,
       )
     : null;
+  const openWaitThread = (threadRef: ScopedThreadRef) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    });
   const snoozedUntil = activeThreadShell?.snoozedUntil ?? null;
   const settledAt = activeThreadShell?.settledAt ?? null;
   const threadStatusLine = activeThreadSnoozed ? (
     limitRecoveryHoldsSnooze ? null : (
       <SnoozedThreadStatusLine
         snoozedUntil={snoozedUntil}
+        wait={
+          activeThreadShell?.snoozeWait ? (
+            <SnoozeWaitBadge thread={activeThreadShell} onOpenThread={openWaitThread} />
+          ) : null
+        }
         isUnsnoozing={isUnsnoozing}
         actionDisabled={!canTriageThread || isUnsnoozing}
         onAction={() => void handleUnsnoozeActiveThreadStable()}
@@ -740,6 +751,11 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     <ThreadStatusLine
       icon={<AlarmClockIcon />}
       label={gt`Woke from snooze`}
+      detail={
+        activeThreadShell?.snoozeWait?.ended ? (
+          <SnoozeWaitEndLabel thread={activeThreadShell} />
+        ) : null
+      }
       actionLabel={gt`Dismiss`}
       onAction={acknowledgeActiveThreadWokeStable}
     />

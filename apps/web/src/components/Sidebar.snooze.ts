@@ -11,11 +11,24 @@ import {
 import type { MessageResolver } from "../i18n/messages";
 import { getFormattingLocale } from "../i18n/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readEnvironmentSupportsSnoozeWait } from "../state/entities";
 import { serverEnvironment } from "../state/server";
 import { formatShortTimestamp } from "../timestampFormat";
 import { toastManager } from "./ui/toast";
 
 export { snoozeWakeLabel, type SnoozePreset };
+
+/** A snooze can only wait for threads on its own machine, so every thread has to share one. */
+export function canSnoozeUntilThread(
+  threads: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+): boolean {
+  const environmentId = threads[0]?.environmentId;
+  return (
+    environmentId !== undefined &&
+    threads.every((thread) => thread.environmentId === environmentId) &&
+    readEnvironmentSupportsSnoozeWait(environmentId)
+  );
+}
 
 /** The snooze menu for a thread, from its environment's presets, read when the menu opens. */
 export function resolveSnoozePresets(
