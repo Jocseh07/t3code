@@ -247,6 +247,10 @@ const ENV_ROW_LAYOUT = {
   gap: 4,
 };
 const FLEX_SHRINK_ONE_LAYOUT = { flexShrink: 1 } as const;
+const WAIT_ICON_LAYOUT = {
+  margin: -12,
+  padding: 12,
+};
 const PR_PRESSABLE_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
@@ -554,6 +558,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
     })),
     { name: "alarm.fill", size: 13, color: tone.status ?? theme.working },
     { name: "alarm", size: 12, color: tone.status === null ? theme.working : tone.muted },
+    { name: "link", size: 14, color: tone.status === null ? theme.working : tone.muted },
     { name: "exclamationmark.triangle", size: 11, color: attention },
     { name: "tray.and.arrow.up", size: 12, color: tone.muted },
     { name: "pin", size: 11, color: tone.muted },
@@ -1600,17 +1605,26 @@ function ThreadListRowView(props: ThreadRowData) {
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
   const projectTitle = project?.title ?? "";
-  const openThread = () => {
+  const showThread = (target: typeof thread, subtitle: string) => {
     rememberActiveThreadSearch();
-    const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
+    const release = warmThread({ environmentId: target.environmentId, threadId: target.id });
     selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
-      environmentId: thread.environmentId,
-      threadId: thread.id,
-      title: thread.title,
-      subtitle: projectTitle,
+      environmentId: target.environmentId,
+      threadId: target.id,
+      title: target.title,
+      subtitle,
     });
     // The thread screen's readers hold the subscription by then.
     setTimeout(release, 1000);
+  };
+  const openThread = () => showThread(thread, projectTitle);
+  const waitThreadId = snoozedRow ? thread.snoozeWait?.threadIds[0] : undefined;
+  const openWaitThread = () => {
+    const target = appAtomRegistry
+      .get(environmentThreadShells.threadShellsAtom)
+      .find((shell) => shell.environmentId === thread.environmentId && shell.id === waitThreadId);
+    if (target !== undefined)
+      showThread(target, target.projectId === thread.projectId ? projectTitle : "");
   };
   const firstIssue = thread.issues?.[0];
   const openIssue = (issue: NonNullable<typeof firstIssue>) =>
@@ -1708,8 +1722,18 @@ function ThreadListRowView(props: ThreadRowData) {
         ? SIDEBAR_CARD_CONTAINER_LAYOUT
         : CARD_CONTAINER_LAYOUT
       : null;
+  const waitIcon =
+    waitThreadId === undefined || item.waitLabelText === undefined ? null : (
+      <Pressable
+        isUserInteractionEnabled={!selectionMode}
+        onPress={openWaitThread}
+        layout={WAIT_ICON_LAYOUT}
+      >
+        <Icon name="link" size={14} color={tone.status === null ? theme.working : tone.muted} />
+      </Pressable>
+    );
   const waitLine =
-    item.waitLabelText === undefined ? null : (
+    snoozedRow || item.waitLabelText === undefined ? null : (
       <Text fontSize={12} color={tone.muted} numberOfLines={1}>
         {item.waitLabelText}
       </Text>
@@ -1739,6 +1763,7 @@ function ThreadListRowView(props: ThreadRowData) {
             </Text>
           ) : null}
           {waitLine}
+          {waitIcon === null ? null : <View layout={SLIM_WAKE_LAYOUT}>{waitIcon}</View>}
         </View>
       ) : (
         <View>
@@ -1818,7 +1843,7 @@ function ThreadListRowView(props: ThreadRowData) {
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             />
           )}
-          {item.waitLabelText === undefined ? null : (
+          {snoozedRow || item.waitLabelText === undefined ? null : (
             <Text fontSize={12} color={tone.muted} numberOfLines={1}>
               {item.waitLabelText}
             </Text>
@@ -1874,6 +1899,7 @@ function ThreadListRowView(props: ThreadRowData) {
             {item.timeLabel}
           </Text>
         )}
+        {waitIcon}
       </View>
     );
 

@@ -2000,7 +2000,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
-                multiline || waitsForThread
+                multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
@@ -2017,11 +2017,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div
-            className={
-              multiline || waitsForThread ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"
-            }
-          >
+          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2129,6 +2125,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     onPointerDown={handleActionPointerDown}
                     className={cn(
                       "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                      waitsForThread &&
+                        "right-5 mr-0 self-stretch focus-visible:static group-any-hover/sidebar-row:static",
                       controlsTakeRoom,
                     )}
                   >
@@ -2200,23 +2198,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                   </span>
                 )}
+                {waitsForThread ? (
+                  <SnoozeWaitBadge iconOnly thread={thread} onOpenThread={props.onThreadActivate} />
+                ) : null}
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? metaLine : null}
-          {waitsForThread ? (
-            // Lines up with the title, past the project icon.
-            <div
-              className={cn(
-                "flex h-5 min-w-0 items-center",
-                !inFolder && shows("projectIcon") && "ps-6.5",
-              )}
-            >
-              <SnoozeWaitBadge thread={thread} onOpenThread={props.onThreadActivate} />
-            </div>
-          ) : null}
         </ThreadHoverCardTrigger>
       </li>
     );

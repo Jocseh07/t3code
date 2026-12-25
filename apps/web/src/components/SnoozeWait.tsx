@@ -9,11 +9,12 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useMessages, Var } from "gt-react";
-import { CircleAlertIcon, HourglassIcon, LockIcon } from "lucide-react";
+import { CircleAlertIcon, LinkIcon, LockIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { useThreadShell } from "../state/entities";
 import { threadsWaitingForAtom } from "../state/snoozeWaits";
+import { cn } from "../lib/utils";
 import { textDirection } from "../textDirection";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -31,7 +32,11 @@ function useFirstWait(thread: Thread) {
 }
 
 /** Names the thread a snooze waits for and opens it. */
-export function SnoozeWaitBadge(props: { thread: Thread; onOpenThread: OpenThread }) {
+export function SnoozeWaitBadge(props: {
+  thread: Thread;
+  onOpenThread: OpenThread;
+  iconOnly?: boolean;
+}) {
   const { wait, ref, shell } = useFirstWait(props.thread);
   const m = useMessages();
   if (wait == null || wait.ended !== undefined || ref === null) return null;
@@ -43,19 +48,27 @@ export function SnoozeWaitBadge(props: { thread: Thread; onOpenThread: OpenThrea
           <button
             type="button"
             disabled={shell === null}
+            aria-label={label}
             onClick={(event) => {
               event.stopPropagation();
               props.onOpenThread(ref);
             }}
             onDoubleClick={keepRowClick}
-            className="inline-flex min-w-0 max-w-full shrink cursor-pointer items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default",
+              props.iconOnly
+                ? "-me-1.5 size-6 shrink-0 justify-center text-info-foreground"
+                : "min-w-0 max-w-full shrink text-muted-foreground",
+            )}
           />
         }
       >
-        <HourglassIcon aria-hidden className="size-3 shrink-0" />
-        <span className="truncate" dir={textDirection(label)}>
-          {label}
-        </span>
+        <LinkIcon aria-hidden className="size-3 shrink-0" />
+        {props.iconOnly ? null : (
+          <span className="truncate" dir={textDirection(label)}>
+            {label}
+          </span>
+        )}
       </TooltipTrigger>
       <TooltipPopup>
         <span className="block">{label}</span>

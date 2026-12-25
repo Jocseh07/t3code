@@ -27,7 +27,11 @@ import {
 } from "./snoozeUntilThread";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
+import {
+  environmentThreadShells,
+  staleThreadRowEnvironmentIdsAtom,
+  threadEnvironment,
+} from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
@@ -1681,7 +1685,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
       timeLabel,
-      snoozeWakeLabel: snoozedRow && !pendingSync ? snoozeWakeLabelText : undefined,
+      snoozeWakeLabel:
+        snoozedRow && !pendingSync ? (props.waitLabelText ?? snoozeWakeLabelText) : undefined,
       providerNameLabel,
       hasQueuedMessages: props.hasQueuedMessages === true,
       regeneratingTitle: isRegeneratingTitle,
@@ -2557,11 +2562,45 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     />
   );
 
+  const waitThreadId = snoozedRow ? thread.snoozeWait?.threadIds[0] : undefined;
+  const openWaitThread =
+    waitThreadId === undefined || props.waitLabelText === undefined || selectionMode
+      ? undefined
+      : () => {
+          const target = appAtomRegistry
+            .get(environmentThreadShells.threadShellsAtom)
+            .find(
+              (shell) => shell.environmentId === thread.environmentId && shell.id === waitThreadId,
+            );
+          if (target !== undefined) onSelectThread(target);
+        };
+  const waitIcon =
+    waitThreadId === undefined || props.waitLabelText === undefined ? null : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.waitLabelText}
+        disabled={openWaitThread === undefined}
+        hitSlop={14}
+        onPress={openWaitThread}
+      >
+        <SymbolView
+          name="link"
+          size={14}
+          tintColorClassName={
+            selected
+              ? selectedThreadRowColors.mutedIconTintClassName
+              : "accent-adaptive-sky-600-400"
+          }
+          type="monochrome"
+        />
+      </Pressable>
+    );
+
   // Keep one View around ThreadRowLines so sync/busy opacity changes do not remount its subtree mid-tap.
   const dimmedCardContent = (
     <View style={fadeCard ? FADED_CARD_STYLE : syncDimmed ? SYNC_DIMMED_STYLE : undefined}>
       {cardContent}
-      {props.waitLabelText === undefined ? null : (
+      {snoozedRow || props.waitLabelText === undefined ? null : (
         <Text
           className={cn(
             "text-xs",
@@ -2584,6 +2623,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         {snoozedRow && snoozeWakeLabelText ? (
           <Text className={cn("text-xs", rowItemContent.tone.text)}>{snoozeWakeLabelText}</Text>
         ) : null}
+        {waitIcon}
       </View>
     </View>
   ) : (
@@ -2660,9 +2700,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const rowAccessibility = (swipe?: ThreadSwipeAccessibility) => ({
     accessibilityActions: [
       ...(variant === "card" || props.outline ? rowAccessibilityActions : slimAccessibilityActions),
+      ...(openWaitThread && props.waitLabelText && !props.preview
+        ? [{ name: "openWaitThread", label: props.waitLabelText }]
+        : []),
       ...(swipe?.accessibilityActions ?? []),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) => {
+      if (event.nativeEvent.actionName === "openWaitThread") openWaitThread?.();
       if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
       if (event.nativeEvent.actionName === "openIssues") handleOpenIssues();
       if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
@@ -2779,7 +2823,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             >
               {thread.title}
             </Text>
-            {props.waitLabelText === undefined ? null : (
+            {snoozedRow || props.waitLabelText === undefined ? null : (
               <Text
                 className={cn(
                   "text-xs",
@@ -2880,6 +2924,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               {timeLabel}
             </Text>
           )}
+          {waitIcon}
         </View>
       </RowPressable>
     );
