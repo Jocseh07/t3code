@@ -8,7 +8,9 @@ import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
+import { SnoozeWaitBadge, SnoozeWaitDetails, ThreadsWaitingBadge } from "../SnoozeWait";
+import { snoozeWaitEndedEarly } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
@@ -18,6 +20,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   canSnooze,
   hasQueuedTurnStart,
+  isIndefiniteSnooze,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -136,10 +139,10 @@ import {
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import {
+  canSnoozeUntilThread,
   pickSnoozePreset,
   resolveSnoozePresets,
   snoozeWakeLabel,
-  type SnoozePreset,
 } from "../Sidebar.snooze";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -333,8 +336,10 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  isWoke,
 }: {
   thread: SidebarThreadSummary;
+  isWoke?: boolean;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
@@ -472,6 +477,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        {isWoke ? <SnoozeWaitDetails thread={thread} /> : null}
         {thread.runtime?.lastError ? (
           <div
             className={cn(
@@ -495,13 +501,14 @@ function SidebarThreadTooltip({
 function SnoozeMenuButton(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
+  onSnooze: (preset: SnoozeChoice) => void;
+  threadRef: ScopedThreadRef;
   timestampFormat: TimestampFormat;
-  environmentId: EnvironmentId;
   /** Set while the thread shows Woke: the button turns into the Woke alarm and the menu leads with Dismiss. */
   onDismissWoke: (() => void) | null;
 }) {
-  const { open, onOpenChange, onSnooze, timestampFormat, environmentId, onDismissWoke } = props;
+  const { open, onOpenChange, onSnooze, threadRef, timestampFormat, onDismissWoke } = props;
+  const { environmentId } = threadRef;
   const gt = useGT();
   const messages = useMessages();
   const presets = open
@@ -580,6 +587,17 @@ function SnoozeMenuButton(props: {
         >
           <T>Custom…</T>
         </MenuItem>
+        {open && canSnoozeUntilThread([threadRef]) ? (
+          <MenuItem
+            onClick={async (event) => {
+              event.stopPropagation();
+              const choice = await requestCustomSnooze([threadRef]);
+              if (choice) onSnooze(choice);
+            }}
+          >
+            <T>Until thread…</T>
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );
@@ -737,6 +755,8 @@ export function resolveThreadStatusPresentation(
     /** The thread works on an active goal. */
     readonly goal: boolean;
     readonly woke: boolean;
+    /** It woke because a thread it waited for failed, was stopped or was deleted. */
+    readonly wokeEarly?: boolean;
     readonly unread: boolean;
   },
 ) {
@@ -800,7 +820,9 @@ export function resolveThreadStatusPresentation(
                     ? {
                         label: gt({ context: "thread status: woke from snooze" })`Woke`,
                         icon: "woke" as const,
-                        className: "text-info-foreground",
+                        className: input.wokeEarly
+                          ? "text-warning-foreground"
+                          : "text-info-foreground",
                       }
                     : input.unread
                       ? {
@@ -842,6 +864,7 @@ export function resolveSidebarThreadStatus(
           status,
           goal: thread.goal?.status === "active",
           woke: isWoke,
+          wokeEarly: snoozeWaitEndedEarly(thread.snoozeWait),
           unread: isUnread,
         });
   return { status, topStatus, isWoke, isUnread };
@@ -944,7 +967,7 @@ type SidebarThreadRowProps = {
     event: PointerEvent,
   ) => void;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
-  onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
+  onSnooze: (threadRef: ScopedThreadRef, preset: SnoozeChoice) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
@@ -1173,6 +1196,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      isWoke={isWoke}
     />
   );
 
@@ -1253,7 +1277,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.stopPropagation();
     onUnpin(threadRef);
   };
-  const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
+  const handleSnoozePreset = (preset: SnoozeChoice) => {
     onSnooze(threadRef, preset);
   };
   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
@@ -1513,6 +1537,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <SquarePenIcon aria-hidden className={draftPenClassName} />
     </SharedTooltipTrigger>
   ) : null;
+  const waitsForThread =
+    variantAction === "unsnooze" &&
+    !props.preview &&
+    thread.snoozeWait != null &&
+    thread.snoozeWait.ended === undefined;
+  const threadsWaitingBadge = props.preview ? null : (
+    <ThreadsWaitingBadge threadKey={threadKey} onOpenThread={props.onThreadActivate} />
+  );
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
   const pinIndicator = showPin ? (
@@ -2014,6 +2046,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
+            {threadsWaitingBadge}
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2051,7 +2084,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <span className="text-xs">
                       <PendingSyncLabel />
                     </span>
-                  ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
+                  ) : waitsForThread &&
+                    (props.snoozedUntil === null ||
+                      isIndefiniteSnooze(props.snoozedUntil)) ? null : variantAction ===
+                      "unsnooze" && props.snoozedUntil !== null ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
                       <AlarmClockIcon aria-hidden className="size-3" />
@@ -2089,6 +2125,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     onPointerDown={handleActionPointerDown}
                     className={cn(
                       "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                      waitsForThread &&
+                        "right-5 mr-0 self-stretch focus-visible:static group-any-hover/sidebar-row:static",
                       controlsTakeRoom,
                     )}
                   >
@@ -2133,7 +2171,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onOpenChange={setSnoozeMenuOpen}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
-                        environmentId={thread.environmentId}
+                        threadRef={threadRef}
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}
@@ -2160,6 +2198,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                   </span>
                 )}
+                {waitsForThread ? (
+                  <SnoozeWaitBadge iconOnly thread={thread} onOpenThread={props.onThreadActivate} />
+                ) : null}
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
@@ -2241,6 +2282,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {threadsWaitingBadge}
             </div>
             {sortable?.isDragging ? (
               dragDestination
@@ -2306,7 +2348,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onOpenChange={setSnoozeMenuOpen}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
-                        environmentId={thread.environmentId}
+                        threadRef={threadRef}
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}

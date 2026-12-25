@@ -8,6 +8,11 @@ import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
 );
+const LazySnoozeUntilThreadDialog = lazy(() =>
+  import("./SnoozeUntilThreadDialog").then((module) => ({
+    default: module.SnoozeUntilThreadDialog,
+  })),
+);
 const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
     default: module.UseInAnotherAppDialog,
@@ -22,7 +27,11 @@ export function CustomSnoozeDialogHost() {
   return (
     <DialogWindow onWindowClosed={() => finishCustomSnooze(null)}>
       <Suspense fallback={null}>
-        <LazyCustomSnoozeDialog />
+        {request.snoozing ? (
+          <LazySnoozeUntilThreadDialog snoozing={request.snoozing} />
+        ) : (
+          <LazyCustomSnoozeDialog />
+        )}
       </Suspense>
     </DialogWindow>
   );

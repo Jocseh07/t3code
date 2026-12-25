@@ -11,6 +11,7 @@ import {
   type ThreadGroupHeadingAction,
   type ThreadListGroupHeading,
 } from "@t3tools/client-runtime/state/thread-list";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
@@ -160,7 +161,7 @@ export function ungroupThreadGroup(group: ThreadGroup, m: M) {
 
 export type ThreadGroupHeadingChoice =
   | Exclude<ThreadGroupHeadingAction, "snooze">
-  | { readonly snoozedUntil: string };
+  | { readonly snoozedUntil: string; readonly waitFor?: OrchestrationV2SnoozeWaitTarget };
 
 /** A group heading's Pin, Settle, Snooze and Wake run the bulk thread actions on its threads. */
 export function runThreadGroupHeadingAction(
@@ -195,7 +196,8 @@ export function runThreadGroupHeadingAction(
     case "unsnooze":
       return void actions.unsnoozeThreads(plan.threads);
     case "snooze":
-      if (typeof choice !== "string") void actions.snoozeThreads(plan.threads, choice.snoozedUntil);
+      if (typeof choice !== "string")
+        void actions.snoozeThreads(plan.threads, choice.snoozedUntil, choice.waitFor);
       return;
     case "cannot-snooze":
       Dialog.alert(m(msg("Could not snooze group")), m(plan.reason));

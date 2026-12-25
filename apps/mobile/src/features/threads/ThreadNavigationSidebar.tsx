@@ -639,6 +639,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             snoozePresetMinute={snoozePresetMinute}
             resolvedSnoozePresets={resolvedSnoozePresets.get(thread.environmentId)}
             snoozeWakeLabelText={item.snoozeWakeLabelText}
+            waitLabelText={item.waitLabelText}
             timeLabel={item.timeLabel}
             project={projectByKey.get(scopeKey) ?? null}
             projectDisplayName={projectDisplayNameByKey.get(scopeKey) ?? null}

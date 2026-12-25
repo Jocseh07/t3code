@@ -1,3 +1,5 @@
+import { snoozeWaitRowLabels } from "@t3tools/client-runtime/state/thread-snooze-wait";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
@@ -1040,6 +1042,7 @@ function ChatsContent() {
         settledShelfExpanded,
         settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
         snoozeLabelNow,
+        waitLabels: snoozeWaitRowLabels(threads, { now: snoozeLabelNow }, m),
         moveAvailability,
         groupHeadings: layout.groupHeadings,
         resolve: m,
@@ -1051,6 +1054,7 @@ function ChatsContent() {
       snoozedShelfExpanded,
       settledShelfExpanded,
       snoozeLabelNow,
+      threads,
       moveAvailability,
       m,
     ],
@@ -1747,7 +1751,7 @@ function ChatsContent() {
     void Actions.unsettleThreads(bulkPlan.unsettle);
   };
   const handleBulkSnooze = useCallback(
-    (snoozedUntil: string) => {
+    (snoozedUntil: string, waitFor?: OrchestrationV2SnoozeWaitTarget) => {
       const current = latestBulkStateRef.current;
       if (
         !current.selectionMode ||
@@ -1757,7 +1761,7 @@ function ChatsContent() {
         return;
       }
       cancelSelection();
-      void Actions.snoozeThreads(current.bulkPlan.snooze, snoozedUntil);
+      void Actions.snoozeThreads(current.bulkPlan.snooze, snoozedUntil, waitFor);
     },
     [cancelSelection],
   );

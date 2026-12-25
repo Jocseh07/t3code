@@ -1,3 +1,4 @@
+import type { DetailRoutes } from "../../routes.ts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -10,9 +11,11 @@ import {
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { activeSnoozeWait } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural } from "gt-i18n";
@@ -245,7 +248,11 @@ async function runUndoPlan(
               threadEnvironment.snooze,
               {
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
+                input: {
+                  threadId: thread.id,
+                  snoozedUntil: step.snoozedUntil,
+                  waitFor: step.waitFor,
+                },
               },
               { reportFailure: false },
             ),
@@ -431,9 +438,69 @@ export async function chooseCustomSnooze(): Promise<string | undefined> {
   return snoozedUntil;
 }
 
+export const threadsUnderHeading = (threadKeys: ReadonlyArray<string>): ReadonlyArray<Thread> => {
+  const keys = new Set(threadKeys);
+  return appAtomRegistry
+    .get(environmentThreadShells.threadShellsAtom)
+    .filter((thread) => keys.has(`${thread.environmentId}:${thread.id}`));
+};
+
+/** A snooze can only wait for threads on its own machine, so every thread has to share one. */
+export function canSnoozeUntilThread(threads: ReadonlyArray<Thread>): boolean {
+  const environmentId = threads[0]?.environmentId;
+  return (
+    environmentId !== undefined &&
+    threads.every((thread) => thread.environmentId === environmentId) &&
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .threadSnoozeWait === true
+  );
+}
+
+export const canChangeSnoozeWait = (thread: Thread): boolean =>
+  canSnoozeUntilThread([thread]) &&
+  activeSnoozeWait(thread, { now: new Date().toISOString() }) !== null;
+
+type SnoozeWaitChoice = {
+  readonly snoozedUntil: string;
+  readonly waitFor: OrchestrationV2SnoozeWaitTarget;
+};
+type SnoozeWaitRoute = DetailRoutes["SnoozeWait"];
+
+// Route params have to be plain data, so the sheet answers its opener through here.
+let snoozeWaitRequest: {
+  readonly route: SnoozeWaitRoute;
+  readonly resolve: (choice: SnoozeWaitChoice | undefined) => void;
+} | null = null;
+
+export function finishSnoozeWait(route: SnoozeWaitRoute, choice: SnoozeWaitChoice | undefined) {
+  const request = snoozeWaitRequest;
+  if (request?.route !== route) return;
+  snoozeWaitRequest = null;
+  request.resolve(choice);
+}
+
+/** Opens the picker for a new wait, or for the one a single thread already has. */
+export function chooseSnoozeUntilThread(
+  threads: ReadonlyArray<Thread>,
+  navigation: { readonly push: (name: "SnoozeWait", params: SnoozeWaitRoute) => void },
+): Promise<SnoozeWaitChoice | undefined> {
+  const environmentId = threads[0]?.environmentId;
+  if (environmentId === undefined) return Promise.resolve(undefined);
+  snoozeWaitRequest?.resolve(undefined);
+  const route = { environmentId, threadIds: threads.map((thread) => thread.id) };
+  return new Promise((resolve) => {
+    snoozeWaitRequest = { route, resolve };
+    navigation.push("SnoozeWait", route);
+  });
+}
+
 const snoozesInFlight = new Set<string>();
 
-export async function snoozeThread(input: Thread, snoozedUntil: string) {
+export async function snoozeThread(
+  input: Thread,
+  snoozedUntil: string,
+  waitFor?: OrchestrationV2SnoozeWaitTarget,
+) {
   const thread = liveThread(input);
   const title = m(msg("Could not snooze thread"));
   if (!checkPermission(thread, title, true)) return false;
@@ -475,7 +542,10 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
     const result = await runAtomCommand(
       appAtomRegistry,
       threadEnvironment.snooze,
-      { environmentId: thread.environmentId, input: { threadId: thread.id, snoozedUntil } },
+      {
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, snoozedUntil, waitFor },
+      },
       { reportFailure: false },
     );
     if (result._tag === "Failure") {
@@ -1048,6 +1118,7 @@ export async function unsettleThreads(inputThreads: ReadonlyArray<Thread>): Prom
 export async function snoozeThreads(
   inputThreads: ReadonlyArray<Thread>,
   snoozedUntil: string,
+  waitFor?: OrchestrationV2SnoozeWaitTarget,
 ): Promise<number> {
   const threads = deduplicateLiveThreads(inputThreads);
   if (threads.length === 0) return 0;
@@ -1104,7 +1175,10 @@ export async function snoozeThreads(
         const result = await runAtomCommand(
           appAtomRegistry,
           threadEnvironment.snooze,
-          { environmentId: thread.environmentId, input: { threadId: thread.id, snoozedUntil } },
+          {
+            environmentId: thread.environmentId,
+            input: { threadId: thread.id, snoozedUntil, waitFor },
+          },
           { reportFailure: false },
         );
         if (result._tag === "Failure") {

@@ -247,6 +247,10 @@ const ENV_ROW_LAYOUT = {
   gap: 4,
 };
 const FLEX_SHRINK_ONE_LAYOUT = { flexShrink: 1 } as const;
+const WAIT_ICON_LAYOUT = {
+  margin: -12,
+  padding: 12,
+};
 const PR_PRESSABLE_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
@@ -419,12 +423,20 @@ function threadRowContextsEqual(left: ThreadRowContext, right: ThreadRowContext)
   );
 }
 
-const TRIAGE_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_ACTION_IDS = new Set([
+  "select",
+  "settle",
+  "snooze",
+  "snooze:thread",
+  "unsettle",
+  "unsnooze",
+]);
 
 const defaultSnoozePresets: ReadonlyArray<SnoozePresetSetting> = [];
 const snoozePresetsBySettings = new WeakMap<
   ReadonlyArray<SnoozePresetSetting>,
   {
+    readonly untilThread: boolean;
     minute: string;
     resolve: MessageResolver;
     presets: ReturnType<typeof resolveThreadListSnoozePresets>;
@@ -435,11 +447,13 @@ const snoozePresetsBySettings = new WeakMap<
 function rowSnoozeMenu(
   minute: string,
   settings: ReadonlyArray<SnoozePresetSetting> | undefined,
+  untilThread: boolean,
   resolve: MessageResolver,
 ) {
   const key = settings ?? defaultSnoozePresets;
   const cached = snoozePresetsBySettings.get(key);
-  if (cached?.minute === minute && cached.resolve === resolve) return cached;
+  if (cached?.minute === minute && cached.resolve === resolve && cached.untilThread === untilThread)
+    return cached;
   const presets = resolveThreadListSnoozePresets(
     { secondary: "snooze", now: minute, presets: settings },
     resolve,
@@ -453,7 +467,8 @@ function rowSnoozeMenu(
     id: "snooze:custom",
     title: resolve(msg({ context: "custom snooze time" })`Custom…`),
   });
-  const result = { minute, resolve, presets, entries };
+  if (untilThread) entries.push({ id: "snooze:thread", title: resolve(msg("Until thread…")) });
+  const result = { minute, resolve, untilThread, presets, entries };
   snoozePresetsBySettings.set(key, result);
   return result;
 }
@@ -550,6 +565,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
     })),
     { name: "alarm.fill", size: 13, color: tone.status ?? theme.working },
     { name: "alarm", size: 12, color: tone.status === null ? theme.working : tone.muted },
+    { name: "link", size: 14, color: tone.status === null ? theme.working : tone.muted },
     { name: "exclamationmark.triangle", size: 11, color: attention },
     { name: "tray.and.arrow.up", size: 12, color: tone.muted },
     { name: "pin", size: 11, color: tone.muted },
@@ -1300,7 +1316,12 @@ function ThreadListRowView(props: ThreadRowData) {
     });
   const resolveSnoozeMenu = (swipeActions: ReturnType<typeof resolveThreadListSwipeActions>) =>
     swipeActions.secondary === "snooze"
-      ? rowSnoozeMenu(threadListMinute(new Date().toISOString()), context.snoozePresets, m)
+      ? rowSnoozeMenu(
+          threadListMinute(new Date().toISOString()),
+          context.snoozePresets,
+          Actions.canSnoozeUntilThread([thread]),
+          m,
+        )
       : null;
   // A choice is read against the presets its menu showed, even after a minute tick or a rebuild.
   const rowKey = `${thread.environmentId}:${thread.id}`;
@@ -1438,6 +1459,12 @@ function ThreadListRowView(props: ThreadRowData) {
       case "snooze:custom":
         return Actions.chooseCustomSnooze().then((snoozedUntil) =>
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
+        );
+      case "snooze:thread":
+        return Actions.chooseSnoozeUntilThread([thread], navigation).then((choice) =>
+          choice === undefined
+            ? false
+            : Actions.snoozeThread(thread, choice.snoozedUntil, choice.waitFor),
         );
     }
     if (id.startsWith("group:join:")) {
@@ -1585,17 +1612,26 @@ function ThreadListRowView(props: ThreadRowData) {
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
   const projectTitle = project?.title ?? "";
-  const openThread = () => {
+  const showThread = (target: typeof thread, subtitle: string) => {
     rememberActiveThreadSearch();
-    const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
+    const release = warmThread({ environmentId: target.environmentId, threadId: target.id });
     selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
-      environmentId: thread.environmentId,
-      threadId: thread.id,
-      title: thread.title,
-      subtitle: projectTitle,
+      environmentId: target.environmentId,
+      threadId: target.id,
+      title: target.title,
+      subtitle,
     });
     // The thread screen's readers hold the subscription by then.
     setTimeout(release, 1000);
+  };
+  const openThread = () => showThread(thread, projectTitle);
+  const waitThreadId = snoozedRow ? thread.snoozeWait?.threadIds[0] : undefined;
+  const openWaitThread = () => {
+    const target = appAtomRegistry
+      .get(environmentThreadShells.threadShellsAtom)
+      .find((shell) => shell.environmentId === thread.environmentId && shell.id === waitThreadId);
+    if (target !== undefined)
+      showThread(target, target.projectId === thread.projectId ? projectTitle : "");
   };
   const firstIssue = thread.issues?.[0];
   const openIssue = (issue: NonNullable<typeof firstIssue>) =>
@@ -1693,6 +1729,22 @@ function ThreadListRowView(props: ThreadRowData) {
         ? SIDEBAR_CARD_CONTAINER_LAYOUT
         : CARD_CONTAINER_LAYOUT
       : null;
+  const waitIcon =
+    waitThreadId === undefined || item.waitLabelText === undefined ? null : (
+      <Pressable
+        isUserInteractionEnabled={!selectionMode}
+        onPress={openWaitThread}
+        layout={WAIT_ICON_LAYOUT}
+      >
+        <Icon name="link" size={14} color={tone.status === null ? theme.working : tone.muted} />
+      </Pressable>
+    );
+  const waitLine =
+    snoozedRow || item.waitLabelText === undefined ? null : (
+      <Text fontSize={12} color={tone.muted} numberOfLines={1}>
+        {item.waitLabelText}
+      </Text>
+    );
   const body =
     cardLayout !== null ? (
       grouped ? (
@@ -1717,23 +1769,28 @@ function ThreadListRowView(props: ThreadRowData) {
               {item.snoozeWakeLabelText}
             </Text>
           ) : null}
+          {waitLine}
+          {waitIcon === null ? null : <View layout={SLIM_WAKE_LAYOUT}>{waitIcon}</View>}
         </View>
       ) : (
-        (usesCustomLayout ? threadCardLines : defaultThreadCard)(
-          {
-            thread,
-            wokeAt: item.item.wokeAt,
-            pinned: item.item.pinned,
-            hasQueuedMessages: item.hasQueuedMessages,
-            timeLabel: item.timeLabel,
-            context,
-            tone,
-            live,
-            ...(replacesProjectIcon ? { projectIconReplacement: selectionCheckbox } : {}),
-          },
-          theme,
-          m,
-        )
+        <View>
+          {(usesCustomLayout ? threadCardLines : defaultThreadCard)(
+            {
+              thread,
+              wokeAt: item.item.wokeAt,
+              pinned: item.item.pinned,
+              hasQueuedMessages: item.hasQueuedMessages,
+              timeLabel: item.timeLabel,
+              context,
+              tone,
+              live,
+              ...(replacesProjectIcon ? { projectIconReplacement: selectionCheckbox } : {}),
+            },
+            theme,
+            m,
+          )}
+          {waitLine}
+        </View>
       )
     ) : (
       <View
@@ -1793,6 +1850,11 @@ function ThreadListRowView(props: ThreadRowData) {
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             />
           )}
+          {snoozedRow || item.waitLabelText === undefined ? null : (
+            <Text fontSize={12} color={tone.muted} numberOfLines={1}>
+              {item.waitLabelText}
+            </Text>
+          )}
           {context.searchMatch === undefined ? null : (
             <SearchMatchExcerpt
               match={context.searchMatch}
@@ -1844,6 +1906,7 @@ function ThreadListRowView(props: ThreadRowData) {
             {item.timeLabel}
           </Text>
         )}
+        {waitIcon}
       </View>
     );
 
@@ -2196,7 +2259,13 @@ function threadRowMenu(input: {
   if (input.snoozed) {
     return layout({
       ...shared,
-      direct: [{ id: "unsnooze", title: m(msg("Wake thread")), image: "clock" }, ...quickTail],
+      direct: [
+        { id: "unsnooze", title: m(msg("Wake thread")), image: "clock" },
+        ...(Actions.canChangeSnoozeWait(thread)
+          ? [{ id: "snooze:thread", title: m(msg("Change wait…")), image: "link" }]
+          : []),
+        ...quickTail,
+      ],
       organize: organizeBase,
       trailing: trailingWithArchive,
     });

@@ -4,7 +4,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -275,7 +276,11 @@ export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
+  readonly snoozeThread: (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
+  ) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -296,6 +301,7 @@ export function useThreadListActions(): {
   readonly snoozeThreads: (
     threads: ReadonlyArray<EnvironmentThreadShell>,
     snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
   ) => Promise<number>;
   readonly unsnoozeThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
   readonly pinThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
@@ -386,7 +392,11 @@ export function useThreadListActions(): {
             const result = await ThreadUndo.restoreSnooze(plan, step, () =>
               snoozeMutation({
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
+                input: {
+                  threadId: thread.id,
+                  snoozedUntil: step.snoozedUntil,
+                  waitFor: step.waitFor,
+                },
               }),
             );
             if (result === "wake") return unsnoozeThread(thread);
@@ -493,7 +503,11 @@ export function useThreadListActions(): {
     }
     return succeeded;
   };
-  const snoozeThread = async (thread: EnvironmentThreadShell, snoozedUntil: string) => {
+  const snoozeThread = async (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
+  ) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not snooze thread")), true)) {
       return false;
     }
@@ -535,18 +549,19 @@ export function useThreadListActions(): {
       ThreadUndo.invalidate("pin", key);
       ThreadUndo.invalidate("settle", key);
       const claim = ThreadUndo.begin("snooze", key);
-      const result = await withThreadDismissal(
-        key,
-        () =>
-          snoozeMutation({
-            environmentId: thread.environmentId,
-            input: {
-              threadId: thread.id,
-              snoozedUntil,
-            },
-          }),
-        (result) => result._tag === "Success",
-      );
+      const send = () =>
+        snoozeMutation({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            snoozedUntil,
+            waitFor,
+          },
+        });
+      // A changed wait leaves the row where it is, so a dismissed row would stay hidden.
+      const result = effectiveSnoozed(thread, { now: new Date().toISOString() })
+        ? await send()
+        : await withThreadDismissal(key, send, (result) => result._tag === "Success");
       if (result._tag === "Failure") {
         claim.finish();
         const error = Cause.squash(result.cause);
@@ -1118,6 +1133,7 @@ export function useThreadListActions(): {
   const snoozeThreads = async (
     inputThreads: ReadonlyArray<EnvironmentThreadShell>,
     snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
   ) => {
     const threads = deduplicateLiveThreads(inputThreads);
     if (threads.length === 0) return 0;
@@ -1173,7 +1189,7 @@ export function useThreadListActions(): {
         return (async () => {
           const result = await snoozeMutation({
             environmentId: thread.environmentId,
-            input: { threadId: thread.id, snoozedUntil },
+            input: { threadId: thread.id, snoozedUntil, waitFor },
           });
           if (result._tag === "Failure") {
             claim.finish();
@@ -1752,8 +1768,12 @@ export function useThreadListActions(): {
     settleThread: useStableCallback((thread: EnvironmentThreadShell) =>
       settleThread(liveThread(thread)),
     ),
-    snoozeThread: useStableCallback((thread: EnvironmentThreadShell, snoozedUntil: string) =>
-      snoozeThread(liveThread(thread), snoozedUntil),
+    snoozeThread: useStableCallback(
+      (
+        thread: EnvironmentThreadShell,
+        snoozedUntil: string,
+        waitFor?: OrchestrationV2SnoozeWaitTarget,
+      ) => snoozeThread(liveThread(thread), snoozedUntil, waitFor),
     ),
     unsnoozeThread: useStableCallback((thread: EnvironmentThreadShell) =>
       unsnoozeThread(liveThread(thread)),

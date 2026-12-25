@@ -20,9 +20,19 @@ import {
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import {
+  canChangeSnoozeWait,
+  canSnoozeUntilThread,
+  chooseSnoozeUntilThread,
+  threadsUnderHeading,
+} from "./snoozeUntilThread";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
+import {
+  environmentThreadShells,
+  staleThreadRowEnvironmentIdsAtom,
+  threadEnvironment,
+} from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
@@ -36,6 +46,7 @@ import {
   resolveThreadWorkingStartedAt,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
@@ -486,7 +497,14 @@ type ThreadListShelfHeaderProps = {
   readonly pane?: "screen" | "sidebar";
 };
 
-const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const TRIAGE_MENU_ACTION_IDS = new Set([
+  "select",
+  "settle",
+  "snooze",
+  "snooze:thread",
+  "unsettle",
+  "unsnooze",
+]);
 
 const SHELF_COPY = {
   working: {
@@ -861,6 +879,15 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
               title: gt({ context: "custom snooze time" })`Custom…`,
               attributes: { disabled: !props.canSnooze },
             },
+            ...(canSnoozeUntilThread(threadsUnderHeading(heading.threadKeys))
+              ? [
+                  {
+                    id: "snooze:thread",
+                    title: gt`Until thread…`,
+                    attributes: { disabled: !props.canSnooze },
+                  },
+                ]
+              : []),
           ],
         },
     {
@@ -888,6 +915,14 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     if (!props.canSnooze) return;
     if (event === "snooze:custom") {
       setCustomSnoozeOpen(true);
+      return;
+    }
+    if (event === "snooze:thread") {
+      chooseSnoozeUntilThread(
+        threadsUnderHeading(heading.threadKeys),
+        navigation,
+        (snoozedUntil, waitFor) => run({ snoozedUntil, waitFor }),
+      );
       return;
     }
     const selection = resolveThreadListSnoozeMenuSelection({
@@ -1454,6 +1489,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly pinned?: boolean;
   readonly wokeAt: string | null;
   readonly snoozeWakeLabelText?: string;
+  readonly waitLabelText?: string | undefined;
   readonly timeLabel: string;
   /** The list's minute when this row last rendered; the row resolves later minutes itself. */
   readonly snoozePresetMinute: string | undefined;
@@ -1487,7 +1523,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onRegenerateThreadTitle: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly onSnoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
+  readonly onSnoozeThread: (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
+  ) => void;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
@@ -1632,6 +1672,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const pendingLabel = gt({ context: "thread waiting to sync with its environment" })`Pending`;
   const timeLabel = pendingSync ? pendingLabel : props.timeLabel;
   const { snoozeWakeLabelText } = props;
+  const blocksLabel = props.snoozed ? undefined : props.waitLabelText;
   const liveHostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
   const hostPressure = props.preview ? null : liveHostPressure;
   const firstIssue = thread.issues?.[0];
@@ -1655,7 +1696,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
       timeLabel,
-      snoozeWakeLabel: snoozedRow && !pendingSync ? snoozeWakeLabelText : undefined,
+      snoozeWakeLabel:
+        snoozedRow && !pendingSync ? (props.waitLabelText ?? snoozeWakeLabelText) : undefined,
       providerNameLabel,
       hasQueuedMessages: props.hasQueuedMessages === true,
       regeneratingTitle: isRegeneratingTitle,
@@ -1744,7 +1786,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     setCustomSnoozeOpen(false);
   }
   const handleSnooze = useCallback(
-    (snoozedUntil: string) => onSnoozeThread(thread, snoozedUntil),
+    (snoozedUntil: string, waitFor?: OrchestrationV2SnoozeWaitTarget) =>
+      onSnoozeThread(thread, snoozedUntil, waitFor),
     [onSnoozeThread, thread],
   );
   const handleUnsnooze = useCallback(() => onUnsnoozeThread(thread), [onUnsnoozeThread, thread]);
@@ -1811,8 +1854,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         subtitle: preset.whenLabel,
       })),
       { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…`, subtitle: "" },
+      ...(canSnoozeUntilThread([thread])
+        ? [{ id: "snooze:thread", title: gt`Until thread…`, subtitle: "" }]
+        : []),
     ],
-    [gt],
+    [gt, thread],
   );
   const snoozePresetActions = useMemo(
     () => snoozeMenuItems(snoozePresets),
@@ -2021,7 +2067,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
+          direct: [
+            localized(SNOOZED_MENU_ACTIONS[0]!),
+            ...(canChangeSnoozeWait(thread)
+              ? [{ id: "snooze:thread", title: gt`Change wait…`, image: "link" }]
+              : []),
+            ...quickTail,
+          ],
           organize: organizeBase,
           trailing: trailingWithArchive,
           destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
@@ -2090,7 +2142,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     canTurnIntoProject,
     groupMenuItems,
     onStartMultiSelect,
-    thread.runtime,
+    thread,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -2101,7 +2153,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     gt,
     m,
     swipeActions.secondary,
-    thread.branch,
   ]);
   const handleMenuAction = useCallback(
     (
@@ -2183,6 +2234,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "delete") handleDelete();
       if (nativeEvent.event === "snooze:custom") {
         setCustomSnoozeOpen(true);
+        return;
+      }
+      if (nativeEvent.event === "snooze:thread") {
+        chooseSnoozeUntilThread([thread], navigation, handleSnooze);
         return;
       }
       const snoozeSelection = resolveThreadListSnoozeMenuSelection({
@@ -2511,17 +2566,68 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }
       status={statusNode}
       belowTitle={
-        props.searchMatch ? (
-          <ThreadSearchMatchExcerpt
-            sidebar={sidebarPane}
-            match={props.searchMatch}
-            query={props.searchQuery ?? ""}
-            selected={selected}
-          />
+        props.searchMatch || blocksLabel !== undefined ? (
+          <>
+            {blocksLabel === undefined ? null : (
+              <Text
+                className={cn(
+                  "text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+                numberOfLines={1}
+              >
+                {blocksLabel}
+              </Text>
+            )}
+            {props.searchMatch ? (
+              <ThreadSearchMatchExcerpt
+                sidebar={sidebarPane}
+                match={props.searchMatch}
+                query={props.searchQuery ?? ""}
+                selected={selected}
+              />
+            ) : null}
+          </>
         ) : null
       }
     />
   );
+
+  const waitThreadId = snoozedRow ? thread.snoozeWait?.threadIds[0] : undefined;
+  const openWaitThread =
+    waitThreadId === undefined || props.waitLabelText === undefined || selectionMode
+      ? undefined
+      : () => {
+          const target = appAtomRegistry
+            .get(environmentThreadShells.threadShellsAtom)
+            .find(
+              (shell) => shell.environmentId === thread.environmentId && shell.id === waitThreadId,
+            );
+          if (target !== undefined) onSelectThread(target);
+        };
+  const waitIcon =
+    waitThreadId === undefined || props.waitLabelText === undefined ? null : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.waitLabelText}
+        disabled={openWaitThread === undefined}
+        hitSlop={14}
+        onPress={openWaitThread}
+      >
+        <SymbolView
+          name="link"
+          size={14}
+          tintColorClassName={
+            selected
+              ? selectedThreadRowColors.mutedIconTintClassName
+              : "accent-adaptive-sky-600-400"
+          }
+          type="monochrome"
+        />
+      </Pressable>
+    );
 
   // Keep one View around ThreadRowLines so sync/busy opacity changes do not remount its subtree mid-tap.
   const dimmedCardContent = (
@@ -2537,6 +2643,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         {snoozedRow && snoozeWakeLabelText ? (
           <Text className={cn("text-xs", rowItemContent.tone.text)}>{snoozeWakeLabelText}</Text>
         ) : null}
+        {waitIcon}
       </View>
     </View>
   ) : (
@@ -2613,9 +2720,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const rowAccessibility = (swipe?: ThreadSwipeAccessibility) => ({
     accessibilityActions: [
       ...(variant === "card" || props.outline ? rowAccessibilityActions : slimAccessibilityActions),
+      ...(openWaitThread && props.waitLabelText && !props.preview
+        ? [{ name: "openWaitThread", label: props.waitLabelText }]
+        : []),
       ...(swipe?.accessibilityActions ?? []),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) => {
+      if (event.nativeEvent.actionName === "openWaitThread") openWaitThread?.();
       if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
       if (event.nativeEvent.actionName === "openIssues") handleOpenIssues();
       if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
@@ -2732,6 +2843,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             >
               {thread.title}
             </Text>
+            {blocksLabel === undefined ? null : (
+              <Text
+                className={cn(
+                  "text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+                numberOfLines={1}
+              >
+                {blocksLabel}
+              </Text>
+            )}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(
@@ -2820,6 +2944,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               {timeLabel}
             </Text>
           )}
+          {waitIcon}
         </View>
       </RowPressable>
     );

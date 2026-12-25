@@ -1,5 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
+import type { SnoozeChoice } from "./components/customSnoozeDialogStore";
+
 type SettleAndAdvance = (threadRef: ScopedThreadRef) => void;
 
 let registeredSettleAndAdvance: SettleAndAdvance | null = null;
@@ -18,7 +20,6 @@ export function settleAndAdvance(threadRef: ScopedThreadRef): boolean {
   return true;
 }
 
-type SnoozeChoice = { readonly snoozedUntil: string };
 type SnoozeAndAdvance = (threadRef: ScopedThreadRef, choice: SnoozeChoice) => void;
 
 let registeredSnoozeAndAdvance: SnoozeAndAdvance | null = null;

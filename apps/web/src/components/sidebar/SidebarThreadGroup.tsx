@@ -24,8 +24,13 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
-import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
-import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import {
+  canSnoozeUntilThread,
+  pickSnoozePreset,
+  resolveSnoozePresets,
+  type SnoozePreset,
+} from "../Sidebar.snooze";
+import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
@@ -257,7 +262,7 @@ export function SidebarThreadGroup(props: {
   onToggle: () => void;
   onSettle: () => void;
   timestampFormat: TimestampFormat;
-  onSnooze: (choice: Pick<SnoozePreset, "snoozedUntil">) => void;
+  onSnooze: (choice: SnoozeChoice) => void;
   onWake: () => void;
   onEdit: (action: "rename" | "dissolve") => void;
   /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
@@ -582,6 +587,18 @@ export function SidebarThreadGroup(props: {
                 >
                   <T>Custom…</T>
                 </MenuItem>
+                {canSnoozeUntilThread(members) ? (
+                  <MenuItem
+                    onClick={async () => {
+                      const choice = await requestCustomSnooze(
+                        members.map((t) => scopeThreadRef(t.environmentId, t.id)),
+                      );
+                      if (choice) props.onSnooze(choice);
+                    }}
+                  >
+                    <T>Until thread…</T>
+                  </MenuItem>
+                ) : null}
               </MenuSubPopup>
             </MenuSub>
           )}

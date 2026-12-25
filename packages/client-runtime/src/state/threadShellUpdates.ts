@@ -68,7 +68,7 @@ export const unsettle =
   });
 
 export const snooze =
-  (input: Pick<SnoozeThreadInput, "snoozedUntil">): ThreadShellUpdate =>
+  (input: Pick<SnoozeThreadInput, "snoozedUntil" | "waitFor">): ThreadShellUpdate =>
   (thread, now, accepted) =>
     (!accepted &&
       ((thread.pendingRuntimeRequest !== null &&
@@ -80,6 +80,7 @@ export const snooze =
           ...thread,
           snoozedUntil: DateTime.makeUnsafe(input.snoozedUntil),
           snoozedAt: now,
+          snoozeWait: input.waitFor ?? null,
         };
 
 export const unsnooze: ThreadShellUpdate = (thread) => ({

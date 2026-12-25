@@ -1,3 +1,4 @@
+import { snoozeWaitEnd } from "@t3tools/shared/snoozeWait";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -32,6 +33,8 @@ import {
   type OrchestrationV2LimitRecoveryUpdate,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2SnoozeWait,
+  type OrchestrationV2SnoozeWaitTarget,
   type OrchestrationV2AppThread,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ContextSourcePoint,
@@ -839,6 +842,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.unsettle":
     case "thread.snooze":
     case "thread.unsnooze":
+    case "thread.snooze-wait.end":
     case "thread.auto-settle.set":
     case "thread.pin":
     case "thread.unpin":
@@ -5466,6 +5470,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.unsettle"
           | "thread.snooze"
           | "thread.unsnooze"
+          | "thread.snooze-wait.end"
           | "thread.auto-settle.set"
           | "thread.pin"
           | "thread.unpin"
@@ -6145,6 +6150,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       restoredUnsettledAt = parsed.value;
     }
     let snoozedUntil: DateTime.Utc | null = null;
+    let snoozeWait: OrchestrationV2SnoozeWait | null = null;
     if (command.type === "thread.snooze") {
       const projection = yield* loadSnoozeRecords(command);
       const parsedSnoozedUntil = DateTime.make(command.snoozedUntil);
@@ -6167,6 +6173,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       snoozedUntil = parsedSnoozedUntil.value;
+      if (command.waitFor !== undefined) {
+        yield* checkSnoozeWait(command, command.waitFor, now);
+        const limit = command.waitFor.message === undefined ? undefined : yield* DispatchModeLimit;
+        snoozeWait = {
+          ...command.waitFor,
+          ...(limit === undefined
+            ? {}
+            : {
+                messageLimit: {
+                  runtimeMode: limit.runtimeMode,
+                  interactionMode: limit.interactionMode,
+                },
+              }),
+        };
+      }
+    }
+    if (
+      command.type === "thread.snooze-wait.end" &&
+      (thread.archivedAt !== null ||
+        thread.snoozeWait == null ||
+        thread.snoozeWait.ended !== undefined ||
+        thread.snoozedAt == null ||
+        DateTime.formatIso(thread.snoozedAt) !== command.snoozedAt ||
+        thread.snoozedUntil == null ||
+        DateTime.isLessThanOrEqualTo(thread.snoozedUntil, now))
+    ) {
+      return;
     }
     let groupSnoozedUntil: DateTime.Utc | null = null;
     if (
@@ -6296,11 +6329,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             snoozedUntil,
+            snoozeWait,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
             updatedAt: now,
           };
         }
+        // An elapsed wake time, like a timer's, so every client shows the thread as woken.
+        case "thread.snooze-wait.end":
+          return {
+            ...thread,
+            snoozedUntil: now,
+            snoozeWait: thread.snoozeWait ? { ...thread.snoozeWait, ended: command.end } : null,
+            // A settled thread would wake unseen in Settled.
+            ...(thread.settledOverride === "settled"
+              ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+              : {}),
+            updatedAt: now,
+          };
         case "thread.unsnooze": {
           const alreadyAwake = thread.snoozedUntil == null;
           return {
@@ -6372,6 +6418,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ...thread,
                 group: command.group,
                 snoozedUntil: groupSnoozedUntil,
+                snoozeWait: null,
                 limitRecovery: thread.limitRecovery
                   ? { ...thread.limitRecovery, snooze: false }
                   : null,
@@ -6436,6 +6483,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Date.parse(limitRecovery.resetAt) > DateTime.toEpochMillis(now)
               ? {
                   snoozedUntil: DateTime.makeUnsafe(limitRecovery.resetAt),
+                  snoozeWait: null,
                   // Recovery updates acknowledge the same stopped run; their timestamps must not trigger fresh failure wakes.
                   snoozedAt: now,
                 }
@@ -6894,6 +6942,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.snooze":
           return "thread.snoozed" as const;
         case "thread.unsnooze":
+        case "thread.snooze-wait.end":
           return "thread.unsnoozed" as const;
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
@@ -15160,6 +15209,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
 
   /** The records `snoozeBlocker` reads: queued runs, the last executed run and open requests. */
+  const checkSnoozeWait = Effect.fn("orchestrationV2.checkSnoozeWait")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.snooze" }>,
+    target: OrchestrationV2SnoozeWaitTarget,
+    now: DateTime.Utc,
+  ) {
+    const reject = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const shells = yield* Effect.forEach(target.threadIds, (threadId) =>
+      projectionStore.getThreadShell(threadId).pipe(mapDispatchError(command)),
+    );
+    if (shells.some((shell) => shell === null || shell.deletedAt !== null)) {
+      return yield* reject("A thread to wait for does not exist on this environment.");
+    }
+    if (snoozeWaitEnd({ snoozedAt: now, now, target, shells }) !== null) {
+      return yield* reject(
+        target.condition === "finishes"
+          ? "None of the threads to wait for is working."
+          : "Every thread to wait for is already settled.",
+      );
+    }
+    const nowMs = DateTime.toEpochMillis(now);
+    const seen = new Set<ThreadId>();
+    const pending = [...target.threadIds];
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+      if (id === command.threadId) {
+        return yield* reject("The threads would wait for each other.");
+      }
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const shell = yield* projectionStore.getThreadShell(id).pipe(mapDispatchError(command));
+      if (shell?.snoozeWait != null && isSnoozed(shell, nowMs)) {
+        pending.push(...shell.snoozeWait.threadIds);
+      }
+    }
+  });
+
   const loadSnoozeRecords = (command: OrchestrationV2ServerCommand) =>
     loadProjectionForCommand(command, ["runs", "runtimeRequests"], {
       runStatuses: ["queued"],
@@ -19426,6 +19515,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.unsettle":
       case "thread.snooze":
       case "thread.unsnooze":
+      case "thread.snooze-wait.end":
       case "thread.auto-settle.set":
       case "thread.pin":
       case "thread.unpin":

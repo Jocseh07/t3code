@@ -1,3 +1,4 @@
+import { activeSnoozeWait } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -6,7 +7,7 @@ import {
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { requestCustomSnooze, type SnoozeChoice } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -47,6 +48,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsSnoozeWait,
   readProjects,
   readThreadShell,
 } from "../state/entities";
@@ -168,6 +170,8 @@ export function useThreadActionMenu(input: {
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
+        canSnoozeUntilThread: readEnvironmentSupportsSnoozeWait(threadRef.environmentId),
+        waitsForThread: activeSnoozeWait(thread, { now: now.toISOString() }) !== null,
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
@@ -194,9 +198,9 @@ export function useThreadActionMenu(input: {
         return;
       }
       if (action.startsWith("snooze:")) {
-        const preset =
-          action === "snooze:custom"
-            ? await requestCustomSnooze()
+        const choice: SnoozeChoice | null | undefined =
+          action === "snooze:custom" || action === "snooze:thread"
+            ? await requestCustomSnooze(action === "snooze:thread" ? [threadRef] : undefined)
             : pickSnoozePreset(
                 snoozePresets,
                 action.slice("snooze:".length),
@@ -204,8 +208,8 @@ export function useThreadActionMenu(input: {
                 threadRef.environmentId,
                 m,
               );
-        if (!preset || snoozeAndAdvance(threadRef, preset)) return;
-        const result = await snoozeThread(threadRef, preset.snoozedUntil);
+        if (!choice || snoozeAndAdvance(threadRef, choice)) return;
+        const result = await snoozeThread(threadRef, choice.snoozedUntil, choice.waitFor);
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           failureToast(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result), m);
         }

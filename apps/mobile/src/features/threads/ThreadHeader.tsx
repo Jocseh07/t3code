@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -24,6 +25,7 @@ import {
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { canChangeSnoozeWait, chooseSnoozeUntilThread } from "./snoozeUntilThread";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -67,6 +69,7 @@ export function ThreadHeader(props: {
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
   const triage = useThreadListActions();
+  const navigation = useNavigation();
   const [customFor, setCustomFor] = useState<string | null>(null);
   const listNow = useThreadListNow(thread ? [thread] : []);
   const gateNow = useNowAfter(threadTitleDeadline(thread ?? null));
@@ -109,6 +112,20 @@ export function ThreadHeader(props: {
             title: gt({ context: "custom snooze time" })`Custom…`,
             onPress: () => setCustomFor(snoozeKey),
           },
+          ...(serverConfig.environment.capabilities.threadSnoozeWait
+            ? [
+                {
+                  id: "thread",
+                  title: gt`Until thread…`,
+                  onPress: () =>
+                    chooseSnoozeUntilThread(
+                      [thread],
+                      navigation,
+                      (until, waitFor) => void triage.snoozeThread(thread, until, waitFor),
+                    ),
+                },
+              ]
+            : []),
         ],
       });
     }
@@ -123,6 +140,19 @@ export function ThreadHeader(props: {
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
+    if (id === "unsnoozeThread" && canChangeSnoozeWait(thread)) {
+      titleMenu.push({
+        id: "change-wait",
+        title: gt`Change wait…`,
+        icon: "link",
+        onPress: () =>
+          chooseSnoozeUntilThread(
+            [thread],
+            navigation,
+            (until, waitFor) => void triage.snoozeThread(thread, until, waitFor),
+          ),
+      });
+    }
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });

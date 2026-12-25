@@ -10,6 +10,7 @@ import { InlineButton } from "../ui/button";
 export function ThreadStatusLine(props: {
   readonly icon: ReactNode;
   readonly label: string;
+  readonly detail?: ReactNode;
   readonly actionLabel: string;
   readonly actionDisabled?: boolean;
   readonly onAction: () => void;
@@ -23,6 +24,12 @@ export function ThreadStatusLine(props: {
     >
       {props.icon}
       <span className="min-w-0 truncate">{props.label}</span>
+      {props.detail ? (
+        <>
+          <span aria-hidden="true">·</span>
+          {props.detail}
+        </>
+      ) : null}
       <span aria-hidden="true">·</span>
       <InlineButton disabled={props.actionDisabled} onClick={props.onAction}>
         {props.actionLabel}
@@ -33,6 +40,8 @@ export function ThreadStatusLine(props: {
 
 export function SnoozedThreadStatusLine(props: {
   readonly snoozedUntil: string | null;
+  /** The threads this snooze waits for, with a link to open them. */
+  readonly wait?: ReactNode;
   readonly isUnsnoozing: boolean;
   readonly actionDisabled: boolean;
   readonly onAction: () => void;
@@ -56,6 +65,7 @@ export function SnoozedThreadStatusLine(props: {
           ? gt`Snoozed, ${{ remaining: snoozeWake }} left`
           : gt({ context: "thread status" })`Snoozed`
       }
+      detail={props.wait}
       clockMinute={nowMinute}
       actionLabel={props.isUnsnoozing ? gt`Waking...` : gt`Wake now`}
       actionDisabled={props.actionDisabled}

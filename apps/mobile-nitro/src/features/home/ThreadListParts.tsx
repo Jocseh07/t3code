@@ -30,7 +30,12 @@ import { useTheme, type Theme } from "../../ui/theme.ts";
 import { alert } from "../../ui/uikit.ts";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { runThreadGroupHeadingAction, ungroupThreadGroup } from "./threadGroupActions.ts";
-import { chooseCustomSnooze } from "./threadListActions.ts";
+import {
+  canSnoozeUntilThread,
+  chooseCustomSnooze,
+  chooseSnoozeUntilThread,
+  threadsUnderHeading,
+} from "./threadListActions.ts";
 
 const SHELF_LABELS = {
   working: msg({ context: "thread list section" })`Working`,
@@ -99,6 +104,7 @@ const GROUP_MENU_ACTION_IDS = {
   wake: "group:wake",
   snooze: "group:snooze",
   snoozeCustom: "snooze:custom",
+  snoozeThread: "snooze:thread",
 } as const;
 const GROUP_HEADER_MIN_HEIGHT = Platform.OS === "android" ? 48 : 44;
 const GROUP_CHEVRON_LAYOUT = { width: 20, alignItems: "flex-start" as const };
@@ -225,6 +231,15 @@ export function ThreadGroupHeader(props: {
             title: customSnoozeTitle,
             disabled: !props.canSnooze,
           },
+          ...(canSnoozeUntilThread(threadsUnderHeading(heading.threadKeys))
+            ? [
+                {
+                  id: GROUP_MENU_ACTION_IDS.snoozeThread,
+                  title: m(msg("Until thread…")),
+                  disabled: !props.canSnooze,
+                },
+              ]
+            : []),
         ],
       },
       ...editEntries,
@@ -264,6 +279,14 @@ export function ThreadGroupHeader(props: {
       void runThreadGroupHeadingAction(heading, "wake");
     }
     if (!props.canSnooze) return;
+    if (id === GROUP_MENU_ACTION_IDS.snoozeThread) {
+      void chooseSnoozeUntilThread(threadsUnderHeading(heading.threadKeys), navigation).then(
+        (choice) => {
+          if (choice !== undefined) void runThreadGroupHeadingAction(heading, choice);
+        },
+      );
+      return;
+    }
     if (id === GROUP_MENU_ACTION_IDS.snoozeCustom) {
       void chooseCustomSnooze().then((snoozedUntil) => {
         if (snoozedUntil !== undefined) void runThreadGroupHeadingAction(heading, { snoozedUntil });

@@ -1,4 +1,5 @@
 import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -12,7 +13,11 @@ export const PendingThreadTriage = Schema.Struct({
   commandId: CommandId,
   action: Schema.Union([
     Schema.Struct({ type: Schema.Literal("settle") }),
-    Schema.Struct({ type: Schema.Literal("snooze"), snoozedUntil: Schema.String }),
+    Schema.Struct({
+      type: Schema.Literal("snooze"),
+      snoozedUntil: Schema.String,
+      waitFor: Schema.optional(OrchestrationV2SnoozeWaitTarget),
+    }),
   ]),
   queuedAt: Schema.DateTimeUtcFromString,
   /** The thread as the user saw it; if it shows otherwise on reconnect, the change is dropped. */

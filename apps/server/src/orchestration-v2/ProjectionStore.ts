@@ -75,6 +75,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2ShellThreadStatus,
+  type OrchestrationV2SnoozeWait,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -271,6 +272,12 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 };
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
+
+export interface ProjectionSnoozeWait {
+  readonly id: ThreadId;
+  readonly snoozedAt: DateTime.Utc;
+  readonly wait: OrchestrationV2SnoozeWait;
+}
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -1087,6 +1094,10 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  /** Snoozed threads that other threads still hold. */
+  readonly getSnoozeWaits: (
+    now: DateTime.Utc,
+  ) => Effect.Effect<ReadonlyArray<ProjectionSnoozeWait>, ProjectionStoreV2Error>;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
@@ -2767,6 +2778,7 @@ export function threadShellFromProjection(
     unsettledAt: projection.thread.unsettledAt ?? null,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
+    ...(projection.thread.snoozeWait ? { snoozeWait: projection.thread.snoozeWait } : {}),
     pinnedAt: projection.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
@@ -3050,6 +3062,7 @@ function shellFromState(input: {
     unsettledAt: input.state.thread.unsettledAt ?? null,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
+    ...(input.state.thread.snoozeWait ? { snoozeWait: input.state.thread.snoozeWait } : {}),
     pinnedAt: input.state.thread.pinnedAt ?? null,
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
@@ -7735,6 +7748,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (value): value is number => value != null,
         );
         return wakes.length === 0 ? null : Math.round(Math.min(...wakes));
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getSnoozeWaits = Effect.fn("ProjectionStore.getSnoozeWaits")(
+      function* (now: DateTime.Utc) {
+        const rows = yield* sql<ThreadPayloadRow>`
+          SELECT t.payload_json, t.updated_at
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL
+            AND t.archived_at IS NULL
+            AND json_valid(t.payload_json)
+            AND json_extract(t.payload_json, '$.snoozeWait.threadIds') IS NOT NULL
+            AND json_extract(t.payload_json, '$.snoozeWait.ended') IS NULL
+            AND julianday(json_extract(t.payload_json, '$.snoozedUntil')) > julianday(${DateTime.formatIso(now)})
+        `;
+        const threads = yield* Effect.forEach(rows, decodeThreadRow);
+        return threads.flatMap(({ id, snoozedAt, snoozeWait }) =>
+          snoozedAt == null || snoozeWait == null ? [] : [{ id, snoozedAt, wait: snoozeWait }],
+        );
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -15132,6 +15165,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
+      getSnoozeWaits: readOnReader(getSnoozeWaits),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       endDeletedThreadProviderWork,

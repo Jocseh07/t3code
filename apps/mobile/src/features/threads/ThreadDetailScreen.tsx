@@ -1,3 +1,7 @@
+import {
+  snoozeWaitEndLabel,
+  snoozeWaitLabel,
+} from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -17,12 +21,14 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import {
   useChildThreadInputs,
   useEnvironmentServerConfig,
   useThreadReportedModelSelection,
+  useThreadShell,
 } from "../../state/entities";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
@@ -803,6 +809,14 @@ function ThreadDetailBody(
   const configLoaded = props.serverConfig !== null;
   const snoozed = configLoaded && effectiveSnoozed(props.selectedThread, { now: lifecycleNow });
   const snoozedUntil = props.selectedThread.snoozedUntil;
+  const snoozeWait = props.selectedThread.snoozeWait;
+  const waitThreadId =
+    snoozeWait?.ended === undefined ? snoozeWait?.threadIds[0] : snoozeWait.ended.threadId;
+  const waitThread = useThreadShell(
+    waitThreadId === undefined
+      ? null
+      : scopeThreadRef(props.selectedThread.environmentId, waitThreadId),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms a timer that refreshes the lifecycle clock when the thread's snooze expires
   useEffect(() => {
     if (!snoozed || snoozedUntil === null) return;
@@ -935,6 +949,12 @@ function ThreadDetailBody(
   // The background line shows only while its toggle is on; the user's line always shows.
   const backgroundLine = props.onCloseBackground ? workLine("background", background, true) : null;
   const userActionLine = workLine("user-action", userAction, backgroundLine === null);
+  const waitDetail =
+    snoozeWait == null
+      ? null
+      : snoozeWait.ended === undefined
+        ? snoozeWaitLabel(snoozeWait, waitThread?.title, messages)
+        : snoozeWaitEndLabel(snoozeWait, waitThread?.title, messages);
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
     if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
     const actionLabel = lifecycleSnoozed
@@ -952,13 +972,18 @@ function ThreadDetailBody(
     return {
       key: "lifecycle",
       icon: settled && !lifecycleSnoozed ? "checkmark.circle" : "alarm",
-      label: lifecycleSnoozed
-        ? wake === null
-          ? gt({ context: "thread state" })`Snoozed`
-          : gt`Snoozed, ${{ time: wake }} left`
-        : settled
-          ? gt({ context: "thread state" })`Settled`
-          : gt`Woke from snooze`,
+      label: [
+        lifecycleSnoozed
+          ? wake === null
+            ? gt({ context: "thread state" })`Snoozed`
+            : gt`Snoozed, ${{ time: wake }} left`
+          : settled
+            ? gt({ context: "thread state" })`Settled`
+            : gt`Woke from snooze`,
+        lifecycleSnoozed || !settled ? waitDetail : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
       action: {
         label: statusPending
           ? lifecycleSnoozed

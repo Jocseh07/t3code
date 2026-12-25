@@ -1,8 +1,11 @@
+import type { DetailRoutes } from "../../routes.ts";
+import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import {
   resolveThreadListSnoozeMenuSelection,
   resolveThreadListSnoozePresets,
 } from "@t3tools/client-runtime/state/thread-list";
 import type { BulkThreadActionsPlan } from "@t3tools/client-runtime/state/thread-selection";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { msg, part, plural } from "gt-i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -33,7 +36,7 @@ export function ThreadListSelectionBar(props: {
   readonly onToggleSelectAll: () => void;
   readonly onSettle: () => void;
   readonly onUnsettle: () => void;
-  readonly onSnooze: (snoozedUntil: string) => void;
+  readonly onSnooze: (snoozedUntil: string, waitFor?: OrchestrationV2SnoozeWaitTarget) => void;
   readonly onUnsnooze: () => void;
   readonly onPin: () => void;
   readonly onUnpin: () => void;
@@ -49,6 +52,7 @@ export function ThreadListSelectionBar(props: {
   const bottomOffset = useFloatingBottom(12);
   const clearance = bottomOffset + SELECTION_BAR_HEIGHT;
   const { onClearanceChange, onSnooze } = props;
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const onSnoozeRef = useRef(onSnooze);
   useLayoutEffect(() => {
     onSnoozeRef.current = onSnooze;
@@ -125,9 +129,20 @@ export function ThreadListSelectionBar(props: {
       group: "",
       on: false,
     },
+    ...(Actions.canSnoozeUntilThread(plan.snooze)
+      ? [{ id: "snooze:thread", title: m(msg("Until thread…")), group: "", on: false }]
+      : []),
   ];
 
   const handleSnoozeSelection = (id: string) => {
+    if (id === "snooze:thread") {
+      const token = barAliveRef.current;
+      void Actions.chooseSnoozeUntilThread(plan.snooze, navigation).then((choice) => {
+        if (!token.alive || choice === undefined) return;
+        onSnoozeRef.current(choice.snoozedUntil, choice.waitFor);
+      });
+      return;
+    }
     if (id === "snooze:custom") {
       const token = barAliveRef.current;
       void Actions.chooseCustomSnooze().then((snoozedUntil) => {
