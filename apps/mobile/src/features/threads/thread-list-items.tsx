@@ -1672,6 +1672,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const pendingLabel = gt({ context: "thread waiting to sync with its environment" })`Pending`;
   const timeLabel = pendingSync ? pendingLabel : props.timeLabel;
   const { snoozeWakeLabelText } = props;
+  const blocksLabel = props.snoozed ? undefined : props.waitLabelText;
   const liveHostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
   const hostPressure = props.preview ? null : liveHostPressure;
   const firstIssue = thread.issues?.[0];
@@ -2565,13 +2566,30 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }
       status={statusNode}
       belowTitle={
-        props.searchMatch ? (
-          <ThreadSearchMatchExcerpt
-            sidebar={sidebarPane}
-            match={props.searchMatch}
-            query={props.searchQuery ?? ""}
-            selected={selected}
-          />
+        props.searchMatch || blocksLabel !== undefined ? (
+          <>
+            {blocksLabel === undefined ? null : (
+              <Text
+                className={cn(
+                  "text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+                numberOfLines={1}
+              >
+                {blocksLabel}
+              </Text>
+            )}
+            {props.searchMatch ? (
+              <ThreadSearchMatchExcerpt
+                sidebar={sidebarPane}
+                match={props.searchMatch}
+                query={props.searchQuery ?? ""}
+                selected={selected}
+              />
+            ) : null}
+          </>
         ) : null
       }
     />
@@ -2615,19 +2633,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const dimmedCardContent = (
     <View style={fadeCard ? FADED_CARD_STYLE : syncDimmed ? SYNC_DIMMED_STYLE : undefined}>
       {cardContent}
-      {snoozedRow || props.waitLabelText === undefined ? null : (
-        <Text
-          className={cn(
-            "text-xs",
-            selected
-              ? selectedThreadRowColors.mutedForegroundClassName
-              : rowAppearance.tertiaryForegroundClassName,
-          )}
-          numberOfLines={1}
-        >
-          {props.waitLabelText}
-        </Text>
-      )}
     </View>
   );
 
@@ -2838,7 +2843,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             >
               {thread.title}
             </Text>
-            {snoozedRow || props.waitLabelText === undefined ? null : (
+            {blocksLabel === undefined ? null : (
               <Text
                 className={cn(
                   "text-xs",
@@ -2848,7 +2853,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                 )}
                 numberOfLines={1}
               >
-                {props.waitLabelText}
+                {blocksLabel}
               </Text>
             )}
             {!inFolder && providerNameLabel ? (
