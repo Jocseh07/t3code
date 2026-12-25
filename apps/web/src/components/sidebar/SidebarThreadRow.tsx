@@ -1541,13 +1541,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <SquarePenIcon aria-hidden className={draftPenClassName} />
     </SharedTooltipTrigger>
   ) : null;
-  const snoozeWaitBadges = props.preview ? null : (
-    <>
-      {variantAction === "unsnooze" ? (
-        <SnoozeWaitBadge thread={thread} onOpenThread={props.onThreadActivate} />
-      ) : null}
-      <ThreadsWaitingBadge threadKey={threadKey} onOpenThread={props.onThreadActivate} />
-    </>
+  const waitsForThread =
+    variantAction === "unsnooze" &&
+    !props.preview &&
+    thread.snoozeWait != null &&
+    thread.snoozeWait.ended === undefined;
+  const threadsWaitingBadge = props.preview ? null : (
+    <ThreadsWaitingBadge threadKey={threadKey} onOpenThread={props.onThreadActivate} />
   );
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
@@ -2004,7 +2004,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               className={cn(
                 rowSurfaceClassName,
                 outline && skipOffscreenClassName,
-                multiline
+                multiline || waitsForThread
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-9 items-center gap-2.5 px-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
@@ -2021,7 +2021,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+          <div
+            className={
+              multiline || waitsForThread ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"
+            }
+          >
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2050,7 +2054,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {snoozeWaitBadges}
+            {threadsWaitingBadge}
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2088,9 +2092,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <span className="text-xs">
                       <PendingSyncLabel />
                     </span>
-                  ) : variantAction === "unsnooze" &&
-                    props.snoozedUntil !== null &&
-                    !(thread.snoozeWait && isIndefiniteSnooze(props.snoozedUntil)) ? (
+                  ) : waitsForThread &&
+                    (props.snoozedUntil === null ||
+                      isIndefiniteSnooze(props.snoozedUntil)) ? null : variantAction ===
+                      "unsnooze" && props.snoozedUntil !== null ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
                       <AlarmClockIcon aria-hidden className="size-3" />
@@ -2205,6 +2210,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? metaLine : null}
+          {waitsForThread ? (
+            // Lines up with the title, past the project icon.
+            <div
+              className={cn(
+                "flex h-5 min-w-0 items-center",
+                !inFolder && shows("projectIcon") && "ps-6.5",
+              )}
+            >
+              <SnoozeWaitBadge thread={thread} onOpenThread={props.onThreadActivate} />
+            </div>
+          ) : null}
         </ThreadHoverCardTrigger>
       </li>
     );
@@ -2278,9 +2294,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
-              {snoozeWaitBadges}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {threadsWaitingBadge}
             </div>
             {sortable?.isDragging ? (
               dragDestination

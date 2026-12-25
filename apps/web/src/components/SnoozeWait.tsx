@@ -54,7 +54,7 @@ export function SnoozeWaitBadge(props: { thread: Thread; onOpenThread: OpenThrea
               props.onOpenThread(ref);
             }}
             onDoubleClick={keepRowClick}
-            className="inline-flex min-w-0 max-w-40 shrink cursor-pointer items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
+            className="inline-flex min-w-0 max-w-full shrink cursor-pointer items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
           />
         }
       >
