@@ -9,12 +9,8 @@ import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { requestCustomSnooze, type SnoozeChoice } from "../customSnoozeDialogStore";
-import {
-  SnoozeWaitBadge,
-  SnoozeWaitDetails,
-  snoozeWaitEndedEarly,
-  ThreadsWaitingBadge,
-} from "../SnoozeWait";
+import { SnoozeWaitBadge, SnoozeWaitDetails, ThreadsWaitingBadge } from "../SnoozeWait";
+import { snoozeWaitEndedEarly } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";

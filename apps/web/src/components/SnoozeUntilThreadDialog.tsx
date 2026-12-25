@@ -3,12 +3,13 @@ import { snoozeWaitCandidates } from "@t3tools/client-runtime/state/thread-snooz
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  MAX_SNOOZE_WAIT_MESSAGE_CHARS,
   MAX_SNOOZE_WAIT_THREADS,
   type OrchestrationV2SnoozeWaitCondition,
 } from "@t3tools/contracts/orchestrationV2";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { environmentThreadShells } from "../state/threads";
 import { textDirection } from "../textDirection";
@@ -25,6 +26,8 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Textarea } from "./ui/textarea";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
 
 export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedThreadRef> }) {
@@ -38,6 +41,8 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
     candidatesFor("finishes").length > 0 ? "finishes" : "settles",
   );
   const [search, setSearch] = useState("");
+  const [message, setMessage] = useState("");
+  const messageId = useId();
   const [picked, setPicked] = useState<ReadonlySet<ThreadId>>(new Set());
   const candidates = candidatesFor(condition);
   // A picked thread that finished while the dialog was open no longer holds the snooze.
@@ -60,7 +65,11 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
             if (threadIds.length === 0) return;
             finishCustomSnooze({
               snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
-              waitFor: { condition, threadIds },
+              waitFor: {
+                condition,
+                threadIds,
+                ...(message.trim() ? { message: message.trim() } : {}),
+              },
             });
           }}
         >
@@ -133,6 +142,19 @@ export function SnoozeUntilThreadDialog(props: { snoozing: ReadonlyArray<ScopedT
                   })}
                 </ul>
               )}
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={messageId}>
+                  <T>Message to send on wake (optional)</T>
+                </Label>
+                <Textarea
+                  id={messageId}
+                  rows={2}
+                  maxLength={MAX_SNOOZE_WAIT_MESSAGE_CHARS}
+                  placeholder={gt`The agent starts with this message`}
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
+                />
+              </div>
             </div>
           </DialogPanel>
           <DialogFooter>

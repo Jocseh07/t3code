@@ -1,3 +1,4 @@
+import { snoozeWaitRowLabels } from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { foldSearchText } from "@t3tools/shared/path";
 import {
   buildBoringProjectFolderScopes,
@@ -398,6 +399,7 @@ export function useThreadList(input: {
       settledShelfExpanded: input.settledShelfExpanded,
       settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
       snoozeLabelNow: threadListMinute(input.now),
+      waitLabels: snoozeWaitRowLabels(input.threads, { now: input.now }, messages),
       pinReorderEnvironmentIds: visibleReorderEnvironmentIds.pinReorderEnvironmentIds,
       activeReorderEnvironmentIds: visibleReorderEnvironmentIds.activeReorderEnvironmentIds,
       workingShelfEnabled: activeReorderDisabled,
@@ -410,6 +412,7 @@ export function useThreadList(input: {
   }, [
     layout,
     pendingTasks,
+    input.threads,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
     input.settledShelfExpanded,

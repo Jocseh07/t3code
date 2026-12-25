@@ -19,6 +19,7 @@ import {
   type BulkThreadActionsPlan,
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import * as Haptics from "expo-haptics";
@@ -46,6 +47,7 @@ import {
   type HardwareKeyboardCommand,
 } from "../keyboard/hardwareKeyboardCommands";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { canSnoozeUntilThread, chooseSnoozeUntilThread } from "./snoozeUntilThread";
 
 export interface BulkThreadListHandlers {
   readonly settleThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
@@ -53,6 +55,7 @@ export interface BulkThreadListHandlers {
   readonly snoozeThreads: (
     threads: ReadonlyArray<EnvironmentThreadShell>,
     snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
   ) => Promise<number>;
   readonly unsnoozeThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
   readonly pinThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
@@ -218,10 +221,10 @@ export function useThreadListSelection(input: {
     cancelSelection();
     void input.actions.unsettleThreads(plan.unsettle);
   };
-  const handleSnooze = (snoozedUntil: string) => {
+  const handleSnooze = (snoozedUntil: string, waitFor?: OrchestrationV2SnoozeWaitTarget) => {
     if (deleting || plan.snooze.length === 0) return;
     cancelSelection();
-    void input.actions.snoozeThreads(plan.snooze, snoozedUntil);
+    void input.actions.snoozeThreads(plan.snooze, snoozedUntil, waitFor);
   };
   const handleUnsnooze = () => {
     if (deleting || plan.unsnooze.length === 0) return;
@@ -314,7 +317,7 @@ function ThreadListSelectionBar(props: {
   readonly onToggleSelectAll: () => void;
   readonly onSettle: () => void;
   readonly onUnsettle: () => void;
-  readonly onSnooze: (snoozedUntil: string) => void;
+  readonly onSnooze: (snoozedUntil: string, waitFor?: OrchestrationV2SnoozeWaitTarget) => void;
   readonly onUnsnooze: () => void;
   readonly onPin: () => void;
   readonly onUnpin: () => void;
@@ -340,11 +343,18 @@ function ThreadListSelectionBar(props: {
       subtitle: preset.whenLabel,
     })),
     { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…` },
+    ...(canSnoozeUntilThread(plan.snooze)
+      ? [{ id: "snooze:thread", title: gt`Until thread…` }]
+      : []),
   ];
 
   const handleSnoozeEvent = (event: string) => {
     if (event === "snooze:custom") {
       setCustomSnoozeOpen(true);
+      return;
+    }
+    if (event === "snooze:thread") {
+      chooseSnoozeUntilThread(plan.snooze, m, props.onSnooze);
       return;
     }
     const selection = resolveThreadListSnoozeMenuSelection({

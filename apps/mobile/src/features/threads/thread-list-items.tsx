@@ -20,6 +20,11 @@ import {
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import {
+  canSnoozeUntilThread,
+  chooseSnoozeUntilThread,
+  threadsUnderHeading,
+} from "./snoozeUntilThread";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
@@ -36,6 +41,7 @@ import {
   resolveThreadWorkingStartedAt,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ThreadIssueLink } from "@t3tools/contracts/issue";
@@ -861,6 +867,15 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
               title: gt({ context: "custom snooze time" })`Custom…`,
               attributes: { disabled: !props.canSnooze },
             },
+            ...(canSnoozeUntilThread(threadsUnderHeading(heading.threadKeys))
+              ? [
+                  {
+                    id: "snooze:thread",
+                    title: gt`Until thread…`,
+                    attributes: { disabled: !props.canSnooze },
+                  },
+                ]
+              : []),
           ],
         },
     {
@@ -888,6 +903,12 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
     if (!props.canSnooze) return;
     if (event === "snooze:custom") {
       setCustomSnoozeOpen(true);
+      return;
+    }
+    if (event === "snooze:thread") {
+      chooseSnoozeUntilThread(threadsUnderHeading(heading.threadKeys), m, (snoozedUntil, waitFor) =>
+        run({ snoozedUntil, waitFor }),
+      );
       return;
     }
     const selection = resolveThreadListSnoozeMenuSelection({
@@ -1454,6 +1475,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly pinned?: boolean;
   readonly wokeAt: string | null;
   readonly snoozeWakeLabelText?: string;
+  readonly waitLabelText?: string | undefined;
   readonly timeLabel: string;
   /** The list's minute when this row last rendered; the row resolves later minutes itself. */
   readonly snoozePresetMinute: string | undefined;
@@ -1487,7 +1509,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onRegenerateThreadTitle: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly onSnoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
+  readonly onSnoozeThread: (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
+  ) => void;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
@@ -1744,7 +1770,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     setCustomSnoozeOpen(false);
   }
   const handleSnooze = useCallback(
-    (snoozedUntil: string) => onSnoozeThread(thread, snoozedUntil),
+    (snoozedUntil: string, waitFor?: OrchestrationV2SnoozeWaitTarget) =>
+      onSnoozeThread(thread, snoozedUntil, waitFor),
     [onSnoozeThread, thread],
   );
   const handleUnsnooze = useCallback(() => onUnsnoozeThread(thread), [onUnsnoozeThread, thread]);
@@ -1811,8 +1838,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         subtitle: preset.whenLabel,
       })),
       { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…`, subtitle: "" },
+      ...(canSnoozeUntilThread([thread])
+        ? [{ id: "snooze:thread", title: gt`Until thread…`, subtitle: "" }]
+        : []),
     ],
-    [gt],
+    [gt, thread],
   );
   const snoozePresetActions = useMemo(
     () => snoozeMenuItems(snoozePresets),
@@ -2185,6 +2215,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         setCustomSnoozeOpen(true);
         return;
       }
+      if (nativeEvent.event === "snooze:thread") {
+        chooseSnoozeUntilThread([thread], m, handleSnooze);
+        return;
+      }
       const snoozeSelection = resolveThreadListSnoozeMenuSelection({
         event: nativeEvent.event,
         displayedPresets,
@@ -2527,6 +2561,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const dimmedCardContent = (
     <View style={fadeCard ? FADED_CARD_STYLE : syncDimmed ? SYNC_DIMMED_STYLE : undefined}>
       {cardContent}
+      {props.waitLabelText === undefined ? null : (
+        <Text
+          className={cn(
+            "text-xs",
+            selected
+              ? selectedThreadRowColors.mutedForegroundClassName
+              : rowAppearance.tertiaryForegroundClassName,
+          )}
+          numberOfLines={1}
+        >
+          {props.waitLabelText}
+        </Text>
+      )}
     </View>
   );
 
@@ -2732,6 +2779,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             >
               {thread.title}
             </Text>
+            {props.waitLabelText === undefined ? null : (
+              <Text
+                className={cn(
+                  "text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+                numberOfLines={1}
+              >
+                {props.waitLabelText}
+              </Text>
+            )}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(

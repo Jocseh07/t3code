@@ -1,4 +1,4 @@
-import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { routineSpan } from "@t3tools/shared/observability";
 import { SNOOZE_WAIT_QUIET_MS, snoozeWaitEnd } from "@t3tools/shared/snoozeWait";
@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
+import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -55,6 +56,34 @@ const makeSweep = Effect.gen(function* () {
       }
       acted = true;
       const snoozedAtIso = DateTime.formatIso(snoozedAt);
+      if (end.outcome === "ready" && wait.message !== undefined) {
+        // One id per snooze, so a repeated sweep cannot send it twice. The message ends the snooze.
+        const key = `snooze-wait-message:${id}:${snoozedAtIso}`;
+        const sent = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`server:${key}`),
+            messageId: MessageId.make(`message:${key}`),
+            threadId: id,
+            text: wait.message,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: wait.messageLimit === undefined ? "user" : "agent",
+            creationSource: "server",
+          })
+          .pipe(
+            // An agent's message cannot start a thread that may do more than the agent could.
+            Effect.provideService(DispatchModeLimit, wait.messageLimit),
+            Effect.as(true),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("orchestration-v2.snooze-wait.message-failed", {
+                threadId: id,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+        if (sent) continue;
+      }
       yield* orchestrator
         .dispatch({
           type: "thread.snooze-wait.end",

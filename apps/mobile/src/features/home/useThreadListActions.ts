@@ -5,6 +5,7 @@ import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/threa
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -275,7 +276,11 @@ export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
+  readonly snoozeThread: (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
+  ) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -296,6 +301,7 @@ export function useThreadListActions(): {
   readonly snoozeThreads: (
     threads: ReadonlyArray<EnvironmentThreadShell>,
     snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
   ) => Promise<number>;
   readonly unsnoozeThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
   readonly pinThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
@@ -497,7 +503,11 @@ export function useThreadListActions(): {
     }
     return succeeded;
   };
-  const snoozeThread = async (thread: EnvironmentThreadShell, snoozedUntil: string) => {
+  const snoozeThread = async (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
+  ) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not snooze thread")), true)) {
       return false;
     }
@@ -547,6 +557,7 @@ export function useThreadListActions(): {
             input: {
               threadId: thread.id,
               snoozedUntil,
+              waitFor,
             },
           }),
         (result) => result._tag === "Success",
@@ -1122,6 +1133,7 @@ export function useThreadListActions(): {
   const snoozeThreads = async (
     inputThreads: ReadonlyArray<EnvironmentThreadShell>,
     snoozedUntil: string,
+    waitFor?: OrchestrationV2SnoozeWaitTarget,
   ) => {
     const threads = deduplicateLiveThreads(inputThreads);
     if (threads.length === 0) return 0;
@@ -1177,7 +1189,7 @@ export function useThreadListActions(): {
         return (async () => {
           const result = await snoozeMutation({
             environmentId: thread.environmentId,
-            input: { threadId: thread.id, snoozedUntil },
+            input: { threadId: thread.id, snoozedUntil, waitFor },
           });
           if (result._tag === "Failure") {
             claim.finish();

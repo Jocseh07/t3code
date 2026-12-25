@@ -1,3 +1,4 @@
+import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { groupDraft, threadGroupEdits } from "@t3tools/client-runtime/thread-group-editor";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -162,7 +163,9 @@ export async function ungroupThreadGroup(group: ThreadGroup) {
 /** A group heading's Pin, Settle, Snooze and Wake run the bulk thread actions on its threads. */
 export async function runThreadGroupHeadingAction(
   heading: ThreadListGroupHeading,
-  choice: Exclude<ThreadGroupHeadingAction, "snooze"> | { readonly snoozedUntil: string },
+  choice:
+    | Exclude<ThreadGroupHeadingAction, "snooze">
+    | { readonly snoozedUntil: string; readonly waitFor?: OrchestrationV2SnoozeWaitTarget },
 ) {
   const plan = resolveThreadGroupHeadingAction({
     heading,
@@ -183,7 +186,7 @@ export async function runThreadGroupHeadingAction(
       return void (await Actions.unsnoozeThreads(plan.threads));
     case "snooze":
       if (typeof choice !== "string")
-        await Actions.snoozeThreads(plan.threads, choice.snoozedUntil);
+        await Actions.snoozeThreads(plan.threads, choice.snoozedUntil, choice.waitFor);
       return;
     case "cannot-snooze":
       alert(m(msg("Could not snooze group")), m(plan.reason));

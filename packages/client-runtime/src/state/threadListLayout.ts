@@ -24,6 +24,7 @@ import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
@@ -59,6 +60,7 @@ import {
   snoozeWakeLabel,
   threadWokeAt,
   type SnoozePreset,
+  isIndefiniteSnooze,
 } from "./threadSettled.ts";
 import { resolveSettledThreadTimestamp, resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
@@ -830,6 +832,8 @@ export interface ThreadListThreadRow {
   readonly key: string;
   readonly item: ThreadListItem;
   readonly snoozeWakeLabelText: string | undefined;
+  /** "Waits for" on a snoozed row, or "Blocks" on the row it waits for. */
+  readonly waitLabelText: string | undefined;
   readonly timeLabel: string;
   readonly showTrailingDivider: boolean;
   /** Include queued state in item equality; outbox writes do not update thread shells. */
@@ -1000,6 +1004,7 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
         previous.item.pinned === item.item.pinned &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
+        previous.waitLabelText === item.waitLabelText &&
         previous.timeLabel === item.timeLabel &&
         previous.showTrailingDivider === item.showTrailingDivider &&
         previous.hasQueuedMessages === item.hasQueuedMessages &&
@@ -1114,6 +1119,8 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
   readonly snoozeLabelNow?: string;
+  /** From `snoozeWaitRowLabels`, over every thread, since a row can wait for an unlisted one. */
+  readonly waitLabels?: ReadonlyMap<string, string>;
   /** Rows report `reorderSupported` only when the app passes these. */
   readonly pinReorderEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds?: ReadonlySet<EnvironmentId>;
@@ -1133,8 +1140,17 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   );
   const timeLabel = createThreadListTimeLabelResolver(resolve);
   const threadItems = input.items.map((item): ThreadListRowItem<P> => {
+    const waitLabelText = input.waitLabels?.get(
+      scopedThreadKey(scopeThreadRef(item.thread.environmentId, item.thread.id)),
+    );
+    const waitsOnly =
+      waitLabelText !== undefined &&
+      item.snoozed &&
+      item.thread.snoozedUntil != null &&
+      isIndefiniteSnooze(item.thread.snoozedUntil);
     const snoozeWakeLabelText =
       item.snoozed &&
+      !waitsOnly &&
       item.thread.snoozedUntil != null &&
       input.snoozeLabelNow !== undefined &&
       !(item.thread.group && sharedWakeGroups.has(item.thread.group.id))
@@ -1155,7 +1171,8 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
       key: `list-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
       snoozeWakeLabelText,
-      timeLabel: timeLabel(item, snoozeWakeLabelText !== undefined),
+      waitLabelText,
+      timeLabel: timeLabel(item, snoozeWakeLabelText !== undefined || waitsOnly),
       showTrailingDivider: false,
       hasQueuedMessages:
         queuedThreadKeys?.has(`${item.thread.environmentId}:${item.thread.id}`) === true,

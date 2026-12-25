@@ -24,6 +24,7 @@ import {
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { chooseSnoozeUntilThread } from "./snoozeUntilThread";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -109,6 +110,20 @@ export function ThreadHeader(props: {
             title: gt({ context: "custom snooze time" })`Custom…`,
             onPress: () => setCustomFor(snoozeKey),
           },
+          ...(serverConfig.environment.capabilities.threadSnoozeWait
+            ? [
+                {
+                  id: "thread",
+                  title: gt`Until thread…`,
+                  onPress: () =>
+                    chooseSnoozeUntilThread(
+                      [thread],
+                      m,
+                      (until, waitFor) => void triage.snoozeThread(thread, until, waitFor),
+                    ),
+                },
+              ]
+            : []),
         ],
       });
     }

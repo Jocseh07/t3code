@@ -1,9 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  snoozeWaitEndedEarly,
+  snoozeWaitEndLabel,
+  snoozeWaitLabel,
+  threadsWaitingLabel,
+} from "@t3tools/client-runtime/state/thread-snooze-wait";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { OrchestrationV2SnoozeWait } from "@t3tools/contracts/orchestrationV2";
-import { T, useGT } from "gt-react";
+import { T, useMessages, Var } from "gt-react";
 import { CircleAlertIcon, HourglassIcon, LockIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -18,10 +23,6 @@ type OpenThread = (threadRef: ScopedThreadRef) => void;
 
 const keepRowClick = (event: MouseEvent) => event.stopPropagation();
 
-/** The wait ended because a thread failed, was stopped or was deleted. */
-export const snoozeWaitEndedEarly = (wait: OrchestrationV2SnoozeWait | null | undefined) =>
-  wait?.ended !== undefined && wait.ended.outcome !== "ready";
-
 function useFirstWait(thread: Thread) {
   const wait = thread.snoozeWait;
   const firstId = wait?.ended === undefined ? wait?.threadIds[0] : wait.ended.threadId;
@@ -29,19 +30,12 @@ function useFirstWait(thread: Thread) {
   return { wait, ref, shell: useThreadShell(ref) };
 }
 
-function useWaitLabel(title: string | undefined, count: number) {
-  const gt = useGT();
-  if (title === undefined) return gt`Waits for a thread`;
-  return count > 1
-    ? gt`Waits for ${{ title }} and ${{ more: count - 1 }} more`
-    : gt`Waits for ${{ title }}`;
-}
-
 /** Names the thread a snooze waits for and opens it. */
 export function SnoozeWaitBadge(props: { thread: Thread; onOpenThread: OpenThread }) {
   const { wait, ref, shell } = useFirstWait(props.thread);
-  const label = useWaitLabel(shell?.title, wait?.threadIds.length ?? 0);
+  const m = useMessages();
   if (wait == null || wait.ended !== undefined || ref === null) return null;
+  const label = snoozeWaitLabel(wait, shell?.title, m);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -63,14 +57,23 @@ export function SnoozeWaitBadge(props: { thread: Thread; onOpenThread: OpenThrea
           {label}
         </span>
       </TooltipTrigger>
-      <TooltipPopup>{label}</TooltipPopup>
+      <TooltipPopup>
+        <span className="block">{label}</span>
+        {wait.message === undefined ? null : (
+          <span className="block max-w-72 wrap-break-word">
+            <T>
+              Then sends: <Var>{wait.message}</Var>
+            </T>
+          </span>
+        )}
+      </TooltipPopup>
     </Tooltip>
   );
 }
 
 /** Counts the threads that wait for this one and lists them. */
 export function ThreadsWaitingBadge(props: { threadKey: string; onOpenThread: OpenThread }) {
-  const gt = useGT();
+  const m = useMessages();
   const waiting = useAtomValue(threadsWaitingForAtom(props.threadKey));
   if (waiting.length === 0) return null;
   return (
@@ -86,9 +89,7 @@ export function ThreadsWaitingBadge(props: { threadKey: string; onOpenThread: Op
         }
       >
         <LockIcon aria-hidden className="size-3" />
-        {gt({
-          context: "verb: this thread holds back that many other threads",
-        })`Blocks ${{ count: waiting.length }}`}
+        {threadsWaitingLabel(waiting.length, m)}
       </MenuTrigger>
       <MenuPopup side="bottom" align="start">
         <MenuGroup>
@@ -115,25 +116,9 @@ export function ThreadsWaitingBadge(props: { threadKey: string; onOpenThread: Op
 }
 
 function useWaitEndLabel(thread: Thread): string | null {
-  const gt = useGT();
+  const m = useMessages();
   const { wait, shell } = useFirstWait(thread);
-  const title = shell?.title;
-  switch (wait?.ended?.outcome) {
-    case undefined:
-      return null;
-    case "ready":
-      return wait!.threadIds.length > 1
-        ? gt`The threads it waited for are done`
-        : gt`The thread it waited for is done`;
-    case "failed":
-      return title === undefined ? gt`A thread it waited for failed` : gt`${{ title }} failed`;
-    case "stopped":
-      return title === undefined
-        ? gt`A thread it waited for was stopped`
-        : gt`${{ title }} was stopped`;
-    case "deleted":
-      return gt`A thread it waited for was deleted`;
-  }
+  return wait == null ? null : snoozeWaitEndLabel(wait, shell?.title, m);
 }
 
 export function SnoozeWaitEndLabel(props: { thread: Thread }) {

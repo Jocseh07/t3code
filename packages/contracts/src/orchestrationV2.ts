@@ -522,6 +522,7 @@ export const OrchestrationV2ProviderCapabilities = Schema.Struct({
 export type OrchestrationV2ProviderCapabilities = typeof OrchestrationV2ProviderCapabilities.Type;
 
 export const MAX_SNOOZE_WAIT_THREADS = 20;
+export const MAX_SNOOZE_WAIT_MESSAGE_CHARS = 4_000;
 
 /** `finishes`: every thread has stopped working. `settles`: every thread is settled or archived. */
 export const OrchestrationV2SnoozeWaitCondition = Schema.Literals(["finishes", "settles"]);
@@ -532,6 +533,10 @@ export const OrchestrationV2SnoozeWaitTarget = Schema.Struct({
   threadIds: Schema.Array(ThreadId).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(MAX_SNOOZE_WAIT_THREADS),
+  ),
+  /** Sent to the snoozed thread, so its agent continues. Not sent when the wait ends early. */
+  message: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(MAX_SNOOZE_WAIT_MESSAGE_CHARS)),
   ),
 });
 export type OrchestrationV2SnoozeWaitTarget = typeof OrchestrationV2SnoozeWaitTarget.Type;
@@ -546,6 +551,10 @@ export type OrchestrationV2SnoozeWaitEnd = typeof OrchestrationV2SnoozeWaitEnd.T
 /** Threads on the same environment that hold a snooze. It applies only while the thread is snoozed. */
 export const OrchestrationV2SnoozeWait = Schema.Struct({
   ...OrchestrationV2SnoozeWaitTarget.fields,
+  /** Set by the server when an agent wrote `message`: the modes that agent could not exceed. */
+  messageLimit: Schema.optional(
+    Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
+  ),
   ended: Schema.optional(OrchestrationV2SnoozeWaitEnd),
 });
 export type OrchestrationV2SnoozeWait = typeof OrchestrationV2SnoozeWait.Type;

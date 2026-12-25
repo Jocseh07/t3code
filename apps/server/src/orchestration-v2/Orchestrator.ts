@@ -33,6 +33,7 @@ import {
   type OrchestrationV2LimitRecoveryUpdate,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2SnoozeWait,
   type OrchestrationV2SnoozeWaitTarget,
   type OrchestrationV2AppThread,
   type OrchestrationV2ContextHandoff,
@@ -6149,6 +6150,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       restoredUnsettledAt = parsed.value;
     }
     let snoozedUntil: DateTime.Utc | null = null;
+    let snoozeWait: OrchestrationV2SnoozeWait | null = null;
     if (command.type === "thread.snooze") {
       const projection = yield* loadSnoozeRecords(command);
       const parsedSnoozedUntil = DateTime.make(command.snoozedUntil);
@@ -6171,7 +6173,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       snoozedUntil = parsedSnoozedUntil.value;
-      if (command.waitFor !== undefined) yield* checkSnoozeWait(command, command.waitFor, now);
+      if (command.waitFor !== undefined) {
+        yield* checkSnoozeWait(command, command.waitFor, now);
+        const limit = command.waitFor.message === undefined ? undefined : yield* DispatchModeLimit;
+        snoozeWait = {
+          ...command.waitFor,
+          ...(limit === undefined
+            ? {}
+            : {
+                messageLimit: {
+                  runtimeMode: limit.runtimeMode,
+                  interactionMode: limit.interactionMode,
+                },
+              }),
+        };
+      }
     }
     if (
       command.type === "thread.snooze-wait.end" &&
@@ -6313,7 +6329,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             snoozedUntil,
-            snoozeWait: command.waitFor ?? null,
+            snoozeWait,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
             updatedAt: now,
@@ -6325,6 +6341,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             snoozedUntil: now,
             snoozeWait: thread.snoozeWait ? { ...thread.snoozeWait, ended: command.end } : null,
+            // A settled thread would wake unseen in Settled.
+            ...(thread.settledOverride === "settled"
+              ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+              : {}),
             updatedAt: now,
           };
         case "thread.unsnooze": {

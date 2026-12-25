@@ -104,12 +104,14 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 Customize presets in **Settings → Threads → Snooze options** (durations like `3 hours` or times like `9:00 PM tomorrow`), or pick **Snooze → Custom…** for an exact date/time or duration. **Snooze → Indefinitely** keeps a thread snoozed until you wake it (it still wakes early on approvals, questions, errors, or new messages). Choose **Wake thread** to bring a thread back early.
 
-**Snooze → Until thread…** (web/desktop) keeps a thread snoozed until other threads on the same machine are done. Pick one or more threads and a condition:
+**Snooze → Until thread…** keeps a thread snoozed until other threads on the same machine are done. Pick one or more threads (one on mobile) and a condition:
 
 - **Finishes working**: every thread you picked has stopped working. A thread paused by a usage limit still counts as working.
 - **Is settled**: every thread you picked is settled or archived. Merging a thread's pull request settles it by default, so use this when one worktree builds on another.
 
-The snoozed row shows **Waits for** with the thread's title, and each thread it waits for shows **Blocks** with the number of threads it holds back. Click either one to open the other thread. If a thread you picked fails, is stopped, or is deleted, the waiting thread wakes early and says why. Waking a thread does not start its agent. Agents can set this too, on web, desktop, and mobile.
+The snoozed row shows **Waits for** with the thread's title, and each thread it waits for shows **Blocks** with the number of threads it holds back. On web and desktop, click either one to open the other thread. If a thread you picked fails, is stopped, or is deleted, the waiting thread wakes early and says why. A thread you had settled returns to Active.
+
+Add a **Message to send on wake** to start the agent when the wait is over, such as "The orders API is done. Merge its branch and continue." Without a message, the thread wakes and its agent stays idle. The message is not sent when the wait ends early. Agents can set the wait and the message too.
 
 ## Link a pull request
 
