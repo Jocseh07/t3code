@@ -1,3 +1,4 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -60,9 +61,19 @@ export function useThreadTitleMenu(
           selected: false,
         })),
         { title: m(msg({ context: "custom snooze time" })`Custom…`), selected: false },
+        ...(Actions.canSnoozeUntilThread([thread])
+          ? [{ title: m(msg("Until thread…")), selected: false }]
+          : []),
       ]);
       const preset = choices[index];
-      const until = index === choices.length ? await Actions.chooseCustomSnooze() : preset?.pick();
+      const waitFor =
+        index === choices.length + 1 ? await Actions.chooseSnoozeUntilThread([thread]) : undefined;
+      const until =
+        waitFor !== undefined
+          ? INDEFINITE_SNOOZE_UNTIL
+          : index === choices.length
+            ? await Actions.chooseCustomSnooze()
+            : preset?.pick();
       if (!until) {
         if (preset)
           alert(
@@ -80,7 +91,7 @@ export function useThreadTitleMenu(
         alert(m(msg("Could not snooze thread")), m(msg("This action is unavailable.")));
         return;
       }
-      await Actions.snoozeThread(current, until);
+      await Actions.snoozeThread(current, until, waitFor);
     },
   };
 }
