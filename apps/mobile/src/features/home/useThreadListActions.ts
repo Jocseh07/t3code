@@ -4,7 +4,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { OrchestrationV2SnoozeWaitTarget } from "@t3tools/contracts/orchestrationV2";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
@@ -549,19 +549,19 @@ export function useThreadListActions(): {
       ThreadUndo.invalidate("pin", key);
       ThreadUndo.invalidate("settle", key);
       const claim = ThreadUndo.begin("snooze", key);
-      const result = await withThreadDismissal(
-        key,
-        () =>
-          snoozeMutation({
-            environmentId: thread.environmentId,
-            input: {
-              threadId: thread.id,
-              snoozedUntil,
-              waitFor,
-            },
-          }),
-        (result) => result._tag === "Success",
-      );
+      const send = () =>
+        snoozeMutation({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            snoozedUntil,
+            waitFor,
+          },
+        });
+      // A changed wait leaves the row where it is, so a dismissed row would stay hidden.
+      const result = effectiveSnoozed(thread, { now: new Date().toISOString() })
+        ? await send()
+        : await withThreadDismissal(key, send, (result) => result._tag === "Success");
       if (result._tag === "Failure") {
         claim.finish();
         const error = Cause.squash(result.cause);
@@ -1768,8 +1768,12 @@ export function useThreadListActions(): {
     settleThread: useStableCallback((thread: EnvironmentThreadShell) =>
       settleThread(liveThread(thread)),
     ),
-    snoozeThread: useStableCallback((thread: EnvironmentThreadShell, snoozedUntil: string) =>
-      snoozeThread(liveThread(thread), snoozedUntil),
+    snoozeThread: useStableCallback(
+      (
+        thread: EnvironmentThreadShell,
+        snoozedUntil: string,
+        waitFor?: OrchestrationV2SnoozeWaitTarget,
+      ) => snoozeThread(liveThread(thread), snoozedUntil, waitFor),
     ),
     unsnoozeThread: useStableCallback((thread: EnvironmentThreadShell) =>
       unsnoozeThread(liveThread(thread)),
